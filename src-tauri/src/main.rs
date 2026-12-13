@@ -560,7 +560,7 @@ fn upsert_fan<F: FnOnce(&mut FanControl)>(
     pwm_enable_path: &Option<String>,
     chip: &str,
     update: F,
-) {
+) -> Result<(), String> {
     let mut guard = ctrl.lock().unwrap();
     let entry = guard.fans.entry(fan_id.to_string()).or_insert_with(|| FanControl {
         pwm_path: pwm_path.to_string(),
@@ -577,9 +577,7 @@ fn upsert_fan<F: FnOnce(&mut FanControl)>(
     entry.chip = chip.to_string();
     entry.is_gpu = chip_is_gpu(chip);
     update(entry);
-    // persiste no /etc/machctrl/fans.json pra o daemon aplicar e sobreviver a
-    // reinícios (só funciona rodando como root; se falhar, ignora).
-    fancontrol::save_config(&guard);
+    fancontrol::save_config(&guard)
 }
 
 #[tauri::command]
@@ -598,8 +596,7 @@ fn set_fan(
     upsert_fan(&ctrl, &fan_id, &pwm_path, &pwm_enable_path, &chip, |f| {
         f.mode = if is_max { FanMode::Max } else { FanMode::Manual };
         f.manual_pct = speed;
-    });
-    Ok(())
+    })
 }
 
 #[tauri::command]
@@ -616,8 +613,7 @@ fn set_fan_auto(
     // Só registramos o modo; a thread aplica a curva padrão continuamente.
     upsert_fan(&ctrl, &fan_id, &pwm_path, &Some(pwm_enable_path), &chip, |f| {
         f.mode = FanMode::Auto;
-    });
-    Ok(())
+    })
 }
 
 #[derive(Deserialize)]
@@ -639,8 +635,7 @@ fn set_fan_curve(
     upsert_fan(&ctrl, &fan_id, &pwm_path, &pwm_enable_path, &chip, |f| {
         f.mode = FanMode::Curve;
         f.curve = curve;
-    });
-    Ok(())
+    })
 }
 
 // ---------------------------------------------------------------------------

@@ -1,7 +1,5 @@
 [Unit]
 Description=MachCtrl - Controle de Fans (daemon)
-After=multi-user.target
-Wants=lm-sensors.service
 
 [Service]
 Type=simple

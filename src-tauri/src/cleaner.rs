@@ -94,24 +94,10 @@ pub fn get_available_clean_tasks() -> Vec<CleanTask> {
         CleanTask { id: "coredumps".into(), label: "Core Dumps".into(), description: "Remove arquivos de crash do sistema".into(), needs_root: true },
     ];
 
-    // Lixeira — mostra tamanho real, igual ao Python
-    let mut trash_size = 0u64;
-    if let Ok(homes) = glob("/home/*/") {
-        for home in homes.filter_map(|h| h.ok()).chain(std::iter::once(std::path::PathBuf::from("/root/"))) {
-            let trash_files = home.join(".local/share/Trash/files");
-            if trash_files.exists() {
-                trash_size += du(trash_files.to_string_lossy().as_ref());
-            }
-        }
-    }
-    let trash_desc = if trash_size > 0 {
-        format!("Esvazia a lixeira — {} em uso", fmt_size(trash_size))
-    } else {
-        "Esvazia a lixeira (~/.local/share/Trash)".to_string()
-    };
+    let trash_desc = "Esvazia a lixeira do usuário atual".to_string();
     tasks.push(CleanTask { id: "trash".into(), label: "Lixeira".into(), description: trash_desc, needs_root: false });
 
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = personal_home();
 
     if (which("pip3") || which("pip")) && Path::new(&format!("{home}/.cache/pip")).exists() {
         tasks.push(CleanTask { id: "pip-cache".into(), label: "Cache do Pip".into(), description: "Limpa cache Python (pip)".into(), needs_root: false });
@@ -132,14 +118,84 @@ pub fn get_available_clean_tasks() -> Vec<CleanTask> {
     tasks
 }
 
-pub fn run_clean_task(task_id: &str) -> CleanResult {
-    let home = std::env::var("HOME").unwrap_or_default();
+fn personal_home() -> String {
+    std::env::var("SUDO_USER").ok()
+        .and_then(|user| Command::new("/usr/bin/getent").args(["passwd", &user]).output().ok())
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .and_then(|line| line.split(':').nth(5).map(str::to_owned))
+        .unwrap_or_else(|| std::env::var("HOME").unwrap_or_default())
+}
 
+fn checked(cmd: &mut Command, msg: &str) -> CleanResult {
+    let result = cmd.output();
+    let success = matches!(&result, Ok(out) if out.status.success());
+    let result = match result {
+        Ok(_) if success => msg.to_owned(),
+        Ok(out) => format!("Falha na limpeza. {}", String::from_utf8_lossy(&out.stderr).trim()),
+        Err(e) => e.to_string(),
+    };
+    CleanResult { success, result, cleaned: None, bytes: 0 }
+}
+
+fn personal(args: &[&str], msg: &str) -> CleanResult {
+    let mut cmd = if let Ok(user) = std::env::var("SUDO_USER") {
+        let mut c = Command::new("/usr/bin/runuser");
+        c.args(["-u", &user, "--", args[0]]);
+        c
+    } else { Command::new(args[0]) };
+    checked(cmd.current_dir(personal_home()).args(&args[1..]), msg)
+}
+
+fn trash_command(kde: bool, gvfs: bool) -> Option<&'static [&'static str]> {
+    if kde {
+        Some(&["/usr/bin/ktrash6", "--empty"])
+    } else if gvfs {
+        Some(&["/usr/bin/gio", "trash", "--empty"])
+    } else {
+        None
+    }
+}
+
+fn empty_trash() -> CleanResult {
+    let kde = Path::new("/usr/bin/ktrash6").is_file();
+    let gvfs = Path::new("/usr/lib/gvfsd-trash").is_file()
+        || Path::new("/usr/libexec/gvfsd-trash").is_file();
+    match trash_command(kde, gvfs) {
+        Some(args) => personal(args, "Lixeira esvaziada"),
+        None => CleanResult {
+            success: false, result: "Instale o KIO do KDE ou GVfs para esvaziar a lixeira.".into(),
+            cleaned: None, bytes: 0,
+        },
+    }
+}
+
+#[cfg(test)]
+mod trash_tests {
+    use super::trash_command;
+    #[test]
+    fn kde_first() {
+        for gvfs in [true, false] {
+            assert_eq!(trash_command(true, gvfs).unwrap(), ["/usr/bin/ktrash6", "--empty"]);
+        }
+    }
+    #[test]
+    fn gvfs_only() {
+        assert_eq!(trash_command(false, true).unwrap(), ["/usr/bin/gio", "trash", "--empty"]);
+    }
+    #[test]
+    fn missing_backend() {
+        assert!(trash_command(false, false).is_none());
+    }
+}
+
+pub fn run_clean_task(task_id: &str) -> CleanResult {
     match task_id {
         "pacman-cache" => {
             let before = du("/var/cache/pacman/pkg");
-            let _ = Command::new("paccache").args(["-rk1"]).output();
-            let _ = Command::new("paccache").args(["-ruk0"]).output();
+            let status = checked(Command::new("paccache").args(["-rk1"]), "OK");
+            if !status.success { return status; }
+            let status = checked(Command::new("paccache").args(["-ruk0"]), "OK");
+            if !status.success { return status; }
             let freed = before.saturating_sub(du("/var/cache/pacman/pkg"));
             CleanResult { success: true, result: "Cache limpo (1 versão mantida)".into(), cleaned: Some(fmt_size(freed)), bytes: freed }
         }
@@ -153,88 +209,28 @@ pub fn run_clean_task(task_id: &str) -> CleanResult {
             }
             let mut args = vec!["-Rns".to_string(), "--noconfirm".to_string()];
             args.extend(orphans.clone());
-            let _ = Command::new("pacman").args(&args).output();
+            let status = checked(Command::new("pacman").args(&args), "OK");
+            if !status.success { return status; }
             CleanResult { success: true, result: format!("{} pacote(s) removido(s)", orphans.len()), cleaned: Some(format!("{} pacotes", orphans.len())), bytes: 0 }
         }
         "journal-logs" => {
             let before = du("/var/log/journal");
-            let _ = Command::new("journalctl").args(["--vacuum-time=7d"]).output();
+            let status = checked(Command::new("journalctl").args(["--vacuum-time=7d"]), "OK");
+            if !status.success { return status; }
             let freed = before.saturating_sub(du("/var/log/journal"));
             CleanResult { success: true, result: "Logs compactados (7 dias mantidos)".into(), cleaned: Some(fmt_size(freed)), bytes: freed }
         }
-        "temp-files" => {
-            let (freed, count) = rm_glob(&["/tmp/*", "/var/tmp/*"]);
-            CleanResult { success: true, result: format!("{count} itens removidos"), cleaned: Some(fmt_size(freed)), bytes: freed }
-        }
-        "thumb-cache" => {
-            let cache = format!("{home}/.cache/thumbnails");
-            let freed = du(&cache);
-            let _ = fs::remove_dir_all(&cache);
-            CleanResult { success: true, result: "Miniaturas removidas".into(), cleaned: Some(fmt_size(freed)), bytes: freed }
-        }
+        "temp-files" => checked(Command::new("/usr/bin/systemd-tmpfiles")
+            .args(["--clean", "--prefix=/tmp", "--prefix=/var/tmp"]), "Limpeza conforme as regras do sistema concluída"),
+        "thumb-cache" => personal(&["/usr/bin/rm", "-rf", "--", ".cache/thumbnails"], "Miniaturas removidas"),
         "coredumps" => {
-            let (freed, count) = rm_glob(&["/var/lib/systemd/coredump/*", "/tmp/core*"]);
-            let _ = Command::new("coredumpctl").arg("clean").output();
+            let (freed, count) = rm_glob(&["/var/lib/systemd/coredump/*"]);
             CleanResult { success: true, result: format!("{count} core dump(s) removido(s)"), cleaned: Some(fmt_size(freed)), bytes: freed }
         }
-        "trash" => {
-            let mut homes: Vec<String> = glob("/home/*/").ok().map(|g| g.filter_map(|h| h.ok()).map(|p| p.to_string_lossy().trim_end_matches('/').to_string()).collect()).unwrap_or_default();
-            homes.push("/root".to_string());
-
-            let mut freed = 0u64;
-            let mut count = 0u32;
-            for h in &homes {
-                for subdir in ["files", "info", "expunged"] {
-                    let trash_path = format!("{h}/.local/share/Trash/{subdir}");
-                    if !Path::new(&trash_path).exists() {
-                        continue;
-                    }
-                    let (f, c) = rm_glob(&[&format!("{trash_path}/*")]);
-                    freed += f;
-                    count += c;
-                }
-            }
-            // KDE: .Trash-UID em raízes de discos montados
-            for pattern in ["/media/*/.Trash-*", "/mnt/*/.Trash-*", "/run/media/*/*/.Trash-*"] {
-                if let Ok(roots) = glob(pattern) {
-                    for root in roots.filter_map(|r| r.ok()) {
-                        for subdir in ["files", "info"] {
-                            let trash_path = root.join(subdir);
-                            if trash_path.exists() {
-                                let (f, c) = rm_glob(&[&format!("{}/*", trash_path.to_string_lossy())]);
-                                freed += f;
-                                count += c;
-                            }
-                        }
-                    }
-                }
-            }
-            if count == 0 {
-                CleanResult { success: true, result: "Lixeira já está vazia".into(), cleaned: None, bytes: 0 }
-            } else {
-                CleanResult { success: true, result: format!("{count} item(s) removido(s)"), cleaned: Some(fmt_size(freed)), bytes: freed }
-            }
-        }
-        "pip-cache" => {
-            let cache = format!("{home}/.cache/pip");
-            let freed = du(&cache);
-            let _ = fs::remove_dir_all(&cache);
-            let pip_cmd = if which("pip3") { "pip3" } else { "pip" };
-            let _ = Command::new(pip_cmd).args(["cache", "purge"]).output();
-            CleanResult { success: true, result: "Cache pip limpo".into(), cleaned: Some(fmt_size(freed)), bytes: freed }
-        }
-        "npm-cache" => {
-            let cache = format!("{home}/.npm");
-            let freed = du(&cache);
-            let _ = Command::new("npm").args(["cache", "clean", "--force"]).output();
-            CleanResult { success: true, result: "Cache npm limpo".into(), cleaned: Some(fmt_size(freed)), bytes: freed }
-        }
-        "yarn-cache" => {
-            let cache = format!("{home}/.cache/yarn");
-            let freed = du(&cache);
-            let _ = Command::new("yarn").args(["cache", "clean"]).output();
-            CleanResult { success: true, result: "Cache yarn limpo".into(), cleaned: Some(fmt_size(freed)), bytes: freed }
-        }
+        "trash" => empty_trash(),
+        "pip-cache" => personal(&[if which("pip3") { "pip3" } else { "pip" }, "cache", "purge"], "Cache pip limpo"),
+        "npm-cache" => personal(&["npm", "cache", "clean", "--force"], "Cache npm limpo"),
+        "yarn-cache" => personal(&["yarn", "cache", "clean"], "Cache yarn limpo"),
         "docker-prune" => {
             let r = Command::new("docker").args(["system", "prune", "-f"]).output();
             let freed = r

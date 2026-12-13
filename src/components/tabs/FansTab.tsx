@@ -7,7 +7,7 @@ import { FanMode } from '../../types/machctrl';
 const MODE_LABEL: Record<FanMode, string> = { auto: 'Automático', manual: 'Manual', max: 'Máximo', curve: 'Curva' };
 
 export const FansTab: React.FC = () => {
-  const { fans, fansLoaded, setFanMode, setFanManualPct, openCurveEditor, t } = useMachCtrl();
+  const { fans, fansLoaded, setFanMode, openCurveEditor, t } = useMachCtrl();
 
   return (
     <div className="page-root animate-in fade-in duration-300">
@@ -135,27 +135,13 @@ export const FansTab: React.FC = () => {
                     style={{ width: `${fan.pwmPercent}%` }}
                   />
                 </div>
-
-                {fan.controllable && fan.mode === 'manual' && (
-                  <div className="pt-2 animate-in fade-in duration-150">
-                    <input
-                      type="range"
-                      min="10"
-                      max="100"
-                      step="5"
-                      value={fan.pwmPercent}
-                      onChange={(e) => setFanManualPct(fan.id, parseInt(e.target.value, 10))}
-                      className="w-full accent-cyan-400 h-1.5 bg-white/20 rounded-lg cursor-pointer"
-                    />
-                  </div>
-                )}
               </div>
 
               {/* Mode Buttons */}
               {fan.controllable && (
               <div className="pt-3 border-t border-white/10 space-y-2.5 relative z-10">
                 <div className="flex items-center gap-1.5">
-                  {(['auto', 'manual', 'max'] as const).map((m) => {
+                  {(['auto', 'max'] as const).map((m) => {
                     const isSelected = fan.mode === m;
                     return (
                       <button
@@ -165,9 +151,7 @@ export const FansTab: React.FC = () => {
                           isSelected
                             ? m === 'auto'
                               ? 'border-emerald-500 text-emerald-400 bg-emerald-500/15 shadow-sm shadow-emerald-500/20'
-                              : m === 'max'
-                              ? 'border-rose-500 text-rose-400 bg-rose-500/15 shadow-sm shadow-rose-500/20'
-                              : 'border-cyan-500 text-cyan-400 bg-cyan-500/15 shadow-sm shadow-cyan-500/20'
+                              : 'border-rose-500 text-rose-400 bg-rose-500/15 shadow-sm shadow-rose-500/20'
                             : 'border-white/10 text-white/60 hover:bg-white/10 hover:text-white'
                         }`}
                       >

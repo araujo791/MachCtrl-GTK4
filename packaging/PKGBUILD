@@ -1,91 +1,45 @@
-# Maintainer: araujo791 <https://github.com/araujo791>
+# Maintainer: Anderson_Araujo <https://github.com/araujo791>
 pkgname=machctrl
-pkgver=3.0.0
+pkgver=3.0.3
 pkgrel=1
-pkgdesc="Monitor e Otimizador de Hardware para Linux — CPU, GPU, RAM, Fans, Temperatura (Rust + Tauri)"
-arch=('x86_64')
-url="https://github.com/araujo791/MachCtrl-GTK4"
-license=('MIT')
-depends=(
-    'webkit2gtk-4.1'
-    'gtk3'
-    'libappindicator-gtk3'
-    'librsvg'
-    'lm_sensors'
-    'dmidecode'
-    'sudo'
-)
-makedepends=(
-    'git'
-    'rust'
-    'nodejs'
-    'npm'
-)
-optdepends=(
-    'nvidia-utils: suporte a GPU NVIDIA (fan control, temperatura)'
-)
-# Substitui/atualiza a v2.0 (Electron) — mesmo pkgname, versão maior.
-provides=('machctrl')
-conflicts=('machctrl-git' 'machctrl-bin')
-replaces=('machctrl-electron')
-install=machctrl.install
-source=("$pkgname-$pkgver.tar.gz::https://github.com/araujo791/MachCtrl-GTK4/archive/refs/heads/main.tar.gz")
-sha256sums=('SKIP')
+pkgdesc='Linux hardware monitor with fan curves, temperature monitoring and power profiles'
+arch=(x86_64)
+url='https://github.com/araujo791/MachCtrl-GTK4'
+license=(MIT)
+depends=(glibc gcc-libs gtk3 webkit2gtk-4.1 glib2 cairo gdk-pixbuf2 libsoup3 librsvg lm_sensors dmidecode sudo systemd polkit util-linux pacman-contrib which)
+optdepends=('kio: KDE trash support' 'gvfs: GIO trash support' 'nvidia-utils: NVIDIA monitoring' 'cpupower: CPU frequency control')
+makedepends=(cargo nodejs npm)
+conflicts=(machctrl-bin machctrl-git)
+options=(!lto !debug)
+source=("$url/releases/download/v$pkgver/machctrl-$pkgver-source.tar.gz")
+sha256sums=('3f2c5c197596b44314f78c6e25385b0027243008dc74c83400b1ad4f013ec49b')
 
-# O diretório do tarball do GitHub é <repo>-<branch>
-_srcdir="MachCtrl-GTK4-main"
+prepare() {
+    cd "$srcdir/machctrl-$pkgver"
+    npm ci --no-audit --no-fund
+    cargo fetch --locked --manifest-path src-tauri/Cargo.toml
+}
 
 build() {
-    cd "$srcdir/$_srcdir"
+    cd "$srcdir/machctrl-$pkgver"
+    npm run lint
+    npm run build
+    cd src-tauri
+    cargo build --frozen --release --bins --features tauri/custom-protocol --target-dir target
+}
 
-    if ! command -v cargo &>/dev/null; then
-        echo "ERRO: rust/cargo não encontrado. Instale com: sudo pacman -S rust"
-        exit 1
-    fi
-
-    npm install --prefer-offline --legacy-peer-deps
-    npm run tauri build -- --bundles deb 2>/dev/null || npm run tauri build
+check() {
+    cd "$srcdir/machctrl-$pkgver/src-tauri"
+    cargo test --frozen --release --bins --features tauri/custom-protocol --target-dir target
 }
 
 package() {
-    cd "$srcdir/$_srcdir"
-
-    # Binário do app (interface)
-    install -Dm755 "src-tauri/target/release/machctrl" \
-        "$pkgdir/opt/machctrl/machctrl"
-
-    # Binário do daemon (controle de fans em background)
-    install -Dm755 "src-tauri/target/release/machctrld" \
-        "$pkgdir/opt/machctrl/machctrld"
-
-    # Serviço systemd do daemon
-    install -Dm644 "packaging/machctrld.service" \
-        "$pkgdir/usr/lib/systemd/system/machctrld.service"
-
-    # Launcher que auto-eleva com sudo NOPASSWD
-    install -Dm755 "packaging/machctrl-launcher.sh" \
-        "$pkgdir/usr/bin/machctrl"
-
-    # Ícone
-    install -Dm644 "src/assets/app-icon.png" \
-        "$pkgdir/usr/share/pixmaps/machctrl.png"
-    install -Dm644 "src/assets/app-icon.png" \
-        "$pkgdir/usr/share/icons/hicolor/256x256/apps/machctrl.png"
-
-    # .desktop
-    install -Dm644 "packaging/machctrl.desktop" \
-        "$pkgdir/usr/share/applications/machctrl.desktop"
-
-    # sudoers NOPASSWD: permite executar o binário do MachCtrl como root sem senha.
-    # (escolha do usuário: comodidade em detrimento de segurança)
-    install -dm750 "$pkgdir/etc/sudoers.d"
-    cat > "$pkgdir/etc/sudoers.d/machctrl" << 'SUDOERS'
-# MachCtrl: permite abrir o app com privilégios sem pedir senha.
-# Necessário para ler slots de memória (dmidecode/SMBIOS) e controlar fans,
-# perfis de energia e demais operações que escrevem em /sys.
-# SETENV permite ao launcher preservar as variáveis gráficas (DISPLAY etc).
-%wheel ALL=(root) NOPASSWD: SETENV: /opt/machctrl/machctrl
-%sudo  ALL=(root) NOPASSWD: SETENV: /opt/machctrl/machctrl
-SUDOERS
-    chmod 440 "$pkgdir/etc/sudoers.d/machctrl"
+    cd "$srcdir/machctrl-$pkgver"
+    install -Dm755 src-tauri/target/release/machctrl "$pkgdir/usr/lib/machctrl/machctrl"
+    install -Dm755 packaging/machctrl-launcher "$pkgdir/usr/bin/machctrl"
+    install -Dm755 packaging/start-admin "$pkgdir/usr/lib/machctrl/start-admin"
+    install -Dm755 src-tauri/target/release/machctrld "$pkgdir/opt/machctrl/machctrld"
+    install -Dm644 packaging/machctrld.service "$pkgdir/usr/lib/systemd/system/machctrld.service"
+    install -Dm644 packaging/machctrl.desktop "$pkgdir/usr/share/applications/machctrl.desktop"
+    install -Dm644 src/assets/app-icon.png "$pkgdir/usr/share/pixmaps/machctrl.png"
 }

@@ -59,13 +59,13 @@ pub struct FanController {
 pub type SharedFanController = Arc<Mutex<FanController>>;
 
 /// Salva as configurações de fan no arquivo persistente (/etc/machctrl/fans.json).
-pub fn save_config(ctrl: &FanController) {
-    if let Some(dir) = std::path::Path::new(CONFIG_PATH).parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    if let Ok(json) = serde_json::to_string_pretty(ctrl) {
-        let _ = std::fs::write(CONFIG_PATH, json);
-    }
+pub fn save_config(ctrl: &FanController) -> Result<(), String> {
+    let path = std::path::Path::new(CONFIG_PATH);
+    std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    let data = serde_json::to_vec_pretty(ctrl).map_err(|e| e.to_string())?;
+    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    std::fs::write(&temp, data).map_err(|e| e.to_string())?;
+    std::fs::rename(temp, path).map_err(|e| e.to_string())
 }
 
 /// Carrega as configurações salvas, se existirem. Retorna um controlador vazio

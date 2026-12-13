@@ -25,7 +25,7 @@ export const SobreTab: React.FC = () => {
             <div className="absolute -inset-1.5 bg-gradient-to-r from-amber-500 to-orange-500 rounded-3xl blur-lg opacity-40 group-hover:opacity-75 transition duration-500" />
             <img
               src="/favicon.png"
-              alt="MachCtrl 3.0"
+              alt="MachCtrl 3.0.3"
               className="relative w-20 h-20 rounded-3xl object-contain bg-[#121620] ring-1 ring-white/15 shadow-2xl"
               onError={(e) => {
                 (e.target as HTMLElement).style.display = 'none';
@@ -36,7 +36,7 @@ export const SobreTab: React.FC = () => {
           <h2 className="text-2xl font-extrabold text-white tracking-tight flex items-center gap-2">
             <span>MachCtrl</span>
             <span className="text-xs font-mono font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
-              3.0
+              3.0.3
             </span>
           </h2>
           <p className="text-xs text-white/50 font-mono mt-1">

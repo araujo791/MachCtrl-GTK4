@@ -1,0 +1,13 @@
+#!/bin/bash
+set -eu
+[[ $EUID == 0 && ${PKEXEC_UID:-} =~ ^[0-9]+$ && $# == 3 ]] || exit 1
+export PATH=/usr/bin
+SUDO_USER=$(/usr/bin/id -nu "$PKEXEC_UID")
+export SUDO_USER SUDO_UID="$PKEXEC_UID" HOME=/root
+export XDG_RUNTIME_DIR="/run/user/$PKEXEC_UID"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+if [[ -n $1 ]]; then export DISPLAY="$1" XAUTHORITY="$3"; fi
+if [[ -n $2 ]]; then export WAYLAND_DISPLAY="$2"; fi
+export WEBKIT_SKIA_ENABLE_CPU_RENDERING=1
+cd /root
+exec /usr/lib/machctrl/machctrl

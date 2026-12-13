@@ -1,0 +1,7 @@
+#!/bin/bash
+set -eu
+if (( EUID == 0 )); then
+    exec /usr/lib/machctrl/machctrl
+fi
+exec /usr/bin/pkexec /usr/lib/machctrl/start-admin \
+    "${DISPLAY:-}" "${WAYLAND_DISPLAY:-}" "${XAUTHORITY:-$HOME/.Xauthority}"

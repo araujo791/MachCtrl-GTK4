@@ -38,8 +38,9 @@ VERSION="$(grep '^version' src-tauri/Cargo.toml | head -1 | cut -d'"' -f2)"
 OUT="machctrl-${VERSION}-x86_64"
 
 echo "==> Compilando MachCtrl ${VERSION}…"
-npm install --prefer-offline --legacy-peer-deps
-npm run tauri build
+npm ci
+npm run build
+(cd src-tauri && cargo build --release --locked --bins --features tauri/custom-protocol)
 
 echo "==> Montando o tarball da release…"
 rm -rf "/tmp/${OUT}"
@@ -48,7 +49,7 @@ mkdir -p "/tmp/${OUT}"
 cp src-tauri/target/release/machctrl   "/tmp/${OUT}/"
 cp src-tauri/target/release/machctrld  "/tmp/${OUT}/"
 cp src/assets/app-icon.png             "/tmp/${OUT}/"
-cp packaging/machctrl-launcher.sh      "/tmp/${OUT}/"
+cp packaging/machctrl-launcher packaging/start-admin "/tmp/${OUT}/"
 cp packaging/machctrl.desktop          "/tmp/${OUT}/"
 cp packaging/machctrld.service         "/tmp/${OUT}/"
 

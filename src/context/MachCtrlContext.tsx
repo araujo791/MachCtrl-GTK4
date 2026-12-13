@@ -77,8 +77,7 @@ interface Ctx {
 
   fans: FanDevice[];
   fansLoaded: boolean;
-  setFanMode: (id: string, mode: FanMode) => void;
-  setFanManualPct: (id: string, pct: number) => void;
+  setFanMode: (id: string, mode: Exclude<FanMode, 'manual'>) => void;
   maxConfirmFan: FanDevice | null;
   confirmMax: () => void;
   cancelMax: () => void;
@@ -255,21 +254,22 @@ export const MachCtrlProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const fanBase = (f: FanDevice) => ({ fanId: f.id, pwmPath: f.pwmPath, pwmEnablePath: f.pwmEnablePath, chip: f.chip });
   const [maxConfirmFan, setMaxConfirmFan] = useState<FanDevice | null>(null);
 
-  const applyFanMode = useCallback((f: FanDevice, mode: FanMode) => {
-    setFanModes((m) => ({ ...m, [f.id]: mode }));
-    if (mode === 'auto') {
-      if (f.pwmEnablePath) invoke('set_fan_auto', { ...fanBase(f), pwmEnablePath: f.pwmEnablePath }).catch(() => {});
-    } else if (mode === 'max') {
-      invoke('set_fan', { ...fanBase(f), speed: 100, max: true }).catch(() => {});
-    } else if (mode === 'manual') {
-      invoke('set_fan', { ...fanBase(f), speed: manualPct[f.id] ?? f.pwmPercent, max: false }).catch(() => {});
-    }
-  }, [manualPct]);
+  const applyFanMode = useCallback(async (f: FanDevice, mode: 'auto' | 'max') => {
+    try {
+      if (mode === 'auto') {
+        if (!f.pwmEnablePath) throw new Error('Controle automático indisponível');
+        await invoke('set_fan_auto', { ...fanBase(f), pwmEnablePath: f.pwmEnablePath });
+      } else {
+        await invoke('set_fan', { ...fanBase(f), speed: 100, max: true });
+      }
+      setFanModes((m) => ({ ...m, [f.id]: mode }));
+    } catch (error) { window.alert(String(error)); }
+  }, []);
 
   const [curveFanId, setCurveFanId] = useState<string | null>(null);
   const [curvePoints, setCurvePoints] = useState<FanCurvePoint[]>(DEFAULT_CURVE);
 
-  const setFanMode = useCallback((id: string, mode: FanMode) => {
+  const setFanMode = useCallback((id: string, mode: Exclude<FanMode, 'manual'>) => {
     const f = fans.find((x) => x.id === id);
     if (!f || !f.controllable) return;
     if (mode === 'max') { setMaxConfirmFan(f); return; }
@@ -280,17 +280,6 @@ export const MachCtrlProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     applyFanMode(f, mode);
   }, [fans, applyFanMode, savedCurves]);
-
-  const manualTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const setFanManualPct = useCallback((id: string, pct: number) => {
-    setManualPct((m) => ({ ...m, [id]: pct }));
-    const f = fans.find((x) => x.id === id);
-    if (!f) return;
-    if (manualTimer.current) clearTimeout(manualTimer.current);
-    manualTimer.current = setTimeout(() => {
-      invoke('set_fan', { ...fanBase(f), speed: pct, max: false }).catch(() => {});
-    }, 200);
-  }, [fans]);
 
   const confirmMax = useCallback(() => { if (maxConfirmFan) applyFanMode(maxConfirmFan, 'max'); setMaxConfirmFan(null); }, [maxConfirmFan, applyFanMode]);
   const cancelMax = useCallback(() => setMaxConfirmFan(null), []);
@@ -305,11 +294,11 @@ export const MachCtrlProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const setCurvePoint = useCallback((idx: number, patch: Partial<FanCurvePoint>) => {
     setCurvePoints((pts) => pts.map((p, i) => (i === idx ? { ...p, ...patch } : p)));
   }, []);
-  const applyCurve = useCallback(() => {
+  const applyCurve = useCallback(async () => {
     const f = fans.find((x) => x.id === curveFanId);
     if (f) {
       const pts = [...curvePoints].sort((a, b) => a.temp - b.temp);
-      invoke('set_fan_curve', { ...fanBase(f), points: pts }).catch(() => {});
+      try { await invoke('set_fan_curve', { ...fanBase(f), points: pts }); } catch (error) { window.alert(String(error)); return; }
       setFanModes((m) => ({ ...m, [f.id]: 'curve' }));
       setSavedCurves((c) => ({ ...c, [f.id]: pts }));
     }
@@ -425,7 +414,7 @@ export const MachCtrlProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     wallpaper, ready: !!snap, snap, sysInfo, refresh, hist, tempAlert, dismissTempAlert,
     isLaptop: !!battery, battery, topProcesses, networks, sockets, dimms,
     memSlotsTotal: mem?.total_slots ?? 0, memSlotsUsed: mem?.occupied_slots ?? 0, readMemoryRoot, memLoadingRoot, disks,
-    fans, fansLoaded: fanList !== null, setFanMode, setFanManualPct, maxConfirmFan, confirmMax, cancelMax,
+    fans, fansLoaded: fanList !== null, setFanMode, maxConfirmFan, confirmMax, cancelMax,
     curveFanId, openCurveEditor, closeCurveEditor, curvePoints, setCurvePoint, applyCurve,
     powerMode, availableModes, setPowerMode, energyError,
     cleanupTasks, runCleanupTask, runAllCleanup, isCleaningAll, totalFreedBytes,

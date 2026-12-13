@@ -13,7 +13,7 @@ export const HeaderBar: React.FC = () => {
       <div data-tauri-drag-region className="flex items-center gap-2 text-xs">
         <img src="/logo-header.png" alt="" width={48} height={48} className="w-12 h-12 rounded-2xl" draggable={false} />
         <span className="font-extrabold tracking-tight text-white text-sm">MachCtrl</span>
-        <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/10 text-amber-400 font-bold border border-white/10">v3.0</span>
+        <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/10 text-amber-400 font-bold border border-white/10">v3.0.3</span>
       </div>
 
       {/* Centro: sistema real */}

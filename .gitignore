@@ -6,3 +6,6 @@ coverage/
 *.log
 .aistudio/
 .env*
+
+src-tauri/target/
+src-tauri/gen/
