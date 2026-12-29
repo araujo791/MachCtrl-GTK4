@@ -1,56 +1,20 @@
-# Empacotamento — MachCtrl 3.0
+# MachCtrl no Arch Linux e derivados
 
-Arquivos para distribuição via AUR (Arch/CachyOS). Duas variantes:
+O ramo `main` reúne o código, os arquivos de distribuição em `dist-aur/` e as duas receitas de empacotamento.
 
-- **`machctrl-bin`** (recomendado) — instala em **segundos** a partir de um
-  binário pré-compilado hospedado nas releases do GitHub.
-- **`machctrl`** — compila do fonte na máquina do usuário (~4-5 min).
+- `packaging/bin/PKGBUILD` instala o binário pré-compilado publicado no AUR como [machctrl-bin](https://aur.archlinux.org/packages/machctrl-bin).
+- `packaging/PKGBUILD` compila o código-fonte desta versão. Para usá-lo, execute `makepkg -si` em `packaging/`.
 
-## Publicar o `-bin` (rápido pro usuário)
+As receitas usam URLs fixadas pelo identificador do commit que contém os arquivos e verificam o SHA-256. Assim, novas alterações no ramo não afetam instalações anteriores.
 
-### 1. Gerar a release pré-compilada (você faz uma vez por versão)
+## Preparar uma atualização
 
-```bash
-./packaging/make-release.sh
-```
+1. Sincronize a versão na interface, nos manifestos e nos arquivos de dependências do npm e do Cargo.
+2. Execute os testes e gere o binário com `./packaging/make-release.sh`. Monte também o arquivo de fontes com a pasta raiz `machctrl-<versão>/`, sem incluir dependências, diretórios de compilação ou arquivos de versões anteriores.
+3. Publique os dois arquivos em `dist-aur/` e anote o identificador do commit.
+4. Atualize a versão, a URL e a soma SHA-256 em cada receita. Verifique os downloads com `makepkg --verifysource` e teste a construção dos pacotes.
+5. Para atualizar o AUR, copie `packaging/bin/PKGBUILD` e `packaging/bin/machctrl.install` para o repositório de `machctrl-bin`. Gere `.SRCINFO` com `makepkg --printsrcinfo > .SRCINFO` e revise os três arquivos antes do envio.
 
-Isso compila e gera `machctrl-<versao>-x86_64.tar.gz` na raiz do projeto.
+## Instalação
 
-### 2. Criar a release no GitHub com o binário
-
-```bash
-gh release create v3.0.0 machctrl-3.0.0-x86_64.tar.gz \
-    --title "MachCtrl 3.0.0" --notes "Release 3.0.0"
-```
-
-(ou pela interface web: Releases → Draft a new release → tag `v3.0.0` →
-anexa o `.tar.gz`)
-
-### 3. Publicar o PKGBUILD-bin no AUR
-
-O `packaging/bin/PKGBUILD` já aponta pra essa URL. Publique no AUR como
-`machctrl-bin`. O usuário instala com:
-
-```bash
-paru -S machctrl-bin      # instala em segundos, sem compilar
-```
-
-## Publicar o do fonte
-
-```bash
-paru -S machctrl          # compila na máquina (~5 min)
-```
-
-O `packaging/PKGBUILD` cuida disso.
-
-## Atualização sobre a v2.0
-
-Ambos usam `provides=('machctrl')` e substituem a versão 2.0 (Electron/Python),
-desativando o serviço antigo no upgrade.
-
-## O que a instalação faz
-
-- Instala a interface em `/usr/lib/machctrl/` e o serviço em `/opt/machctrl/`
-- Launcher em `/usr/bin/machctrl` (abre com o usuário atual)
-- Ícone e `.desktop` (menu de apps)
-- Serviço `machctrld` habilitado (controle de fans em background, persiste)
+A interface abre com o usuário atual pelo lançador `/usr/bin/machctrl`. O script de instalação habilita o serviço `machctrld` e o reinicia em atualizações. Consulte as permissões no [README principal](../README.md).

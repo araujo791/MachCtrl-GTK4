@@ -1,6 +1,6 @@
 # Maintainer: Anderson_Araujo <https://github.com/araujo791>
 pkgname=machctrl
-pkgver=3.0.5
+pkgver=3.0.6
 pkgrel=1
 install=machctrl.install
 pkgdesc='Linux hardware monitor with fan curves, temperature monitoring and power profiles'
@@ -12,8 +12,8 @@ optdepends=('pacman-contrib: limpeza de cache com paccache' 'dmidecode: leitura 
 makedepends=(cargo nodejs npm)
 conflicts=(machctrl-bin machctrl-git)
 options=(!lto !debug)
-source=("https://raw.githubusercontent.com/araujo791/MachCtrl-GTK4/c6af983ac46f54cd01a3472dab57b15fd971035d/dist-aur/machctrl-$pkgver-source.tar.gz")
-sha256sums=('84b3ef68e4bfe93d35950ced2b97ac6bdfb0ae3426366c17c4ce1653dc7950c9')
+source=("https://raw.githubusercontent.com/araujo791/MachCtrl-GTK4/c32711aae365fffc6fd0afd23b5f0049f9bab3fd/dist-aur/machctrl-$pkgver-source.tar.gz")
+sha256sums=('1647b25db8f8294b256839094f266bb1c45ab548576d7b602c7c8bd284bd4217')
 
 prepare() {
     cd "$srcdir/machctrl-$pkgver"

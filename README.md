@@ -9,9 +9,9 @@ Visual dark/light moderno, backend Rust lendo os sensores direto de `/proc` e `/
 
 - **Visão Geral** — cards de CPU/Memória/GPU com gráficos ao vivo, Top Processos (RAM) e Rede
 - **CPU** — multi-socket (um card por CPU física), grid de núcleos com atividade + temperatura
-- **Memória** — uso + pentes DIMM (via dmidecode)
+- **Memória** — uso, módulos e posições vazias informadas pela BIOS (SMBIOS)
 - **Discos** — todas as partições com barra de uso
-- **Fans** — RPM/PWM com slider de controle e modo Auto
+- **Fans** — RPM e PWM com modos Automático, Máximo e Curva
 - **Energia** — perfis Economia / Equilibrado / Desempenho
 - **Limpeza** — tarefas de limpeza do sistema
 - **Ajuste** — otimizações do sistema *(em construção)*
@@ -41,8 +41,8 @@ O binário/pacote sai em `src-tauri/target/release/` (e `bundle/` para .deb/.rpm
 
 ## Abertura e permissões
 
-No Arch Linux e derivados, instale o pacote machctrl-bin 3.0.4 ou compile
-o pacote machctrl. A autorização do gerenciador de pacotes é necessária na
+No Arch Linux e derivados, instale o pacote `machctrl-bin` ou compile
+o pacote `machctrl` deste repositório. A autorização do gerenciador de pacotes é necessária na
 instalação. A interface abre com o usuário atual e consulta automaticamente
 os slots pelo serviço ou pelo udev. O total reflete o firmware, que pode
 listar mais posições que os conectores físicos da placa.
