@@ -12,7 +12,7 @@ optdepends=('pacman-contrib: limpeza de cache com paccache' 'dmidecode: leitura 
 provides=("machctrl=$pkgver")
 conflicts=(machctrl machctrl-git)
 options=(!strip !debug)
-source=("$url/releases/download/v$pkgver/machctrl-$pkgver-x86_64.tar.gz")
+source=("https://raw.githubusercontent.com/araujo791/MachCtrl-GTK4/c6af983ac46f54cd01a3472dab57b15fd971035d/dist-aur/machctrl-$pkgver-x86_64.tar.gz")
 sha256sums=('e09ae2c0073c15a46fb3ad6619f05a5f248beb395e3a63b03c56d1b299b6f7be')
 
 package() {

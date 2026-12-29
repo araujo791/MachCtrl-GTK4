@@ -12,7 +12,7 @@ optdepends=('pacman-contrib: limpeza de cache com paccache' 'dmidecode: leitura 
 makedepends=(cargo nodejs npm)
 conflicts=(machctrl-bin machctrl-git)
 options=(!lto !debug)
-source=("$url/releases/download/v$pkgver/machctrl-$pkgver-source.tar.gz")
+source=("https://raw.githubusercontent.com/araujo791/MachCtrl-GTK4/c6af983ac46f54cd01a3472dab57b15fd971035d/dist-aur/machctrl-$pkgver-source.tar.gz")
 sha256sums=('84b3ef68e4bfe93d35950ced2b97ac6bdfb0ae3426366c17c4ce1653dc7950c9')
 
 prepare() {
