@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
-# Lança o MachCtrl com privilégios de root (via pkexec), preservando o ambiente
-# gráfico do usuário. Assim os slots de memória, controle de fans, perfis de
-# energia e o consumo RAPL real funcionam sem prompts extras — igual à v2.0.
-#
-# Uso: ./run-root.sh
-#
-# Na primeira vez, compila o binário se ele ainda não existir.
-
+# Nome mantido por compatibilidade. Abre com o usuário atual.
 set -e
 cd "$(dirname "$0")"
 
@@ -20,12 +13,5 @@ if [ ! -f "$BIN" ]; then
   # o tauri build gera o binário em target/release/
 fi
 
-# Passa as variáveis gráficas pro root, senão a janela não abre.
-# Cobre tanto X11 (DISPLAY/XAUTHORITY) quanto Wayland (WAYLAND_DISPLAY).
-exec pkexec env \
-  DISPLAY="${DISPLAY:-}" \
-  XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}" \
-  WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-}" \
-  XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" \
-  WEBKIT_SKIA_ENABLE_CPU_RENDERING=1 \
-  "$PWD/$BIN"
+export WEBKIT_SKIA_ENABLE_CPU_RENDERING=1
+exec "$PWD/$BIN" "$@"

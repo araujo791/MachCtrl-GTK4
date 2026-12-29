@@ -1,7 +1,3 @@
 #!/bin/bash
-set -eu
-if (( EUID == 0 )); then
-    exec /usr/lib/machctrl/machctrl
-fi
-exec /usr/bin/pkexec /usr/lib/machctrl/start-admin \
-    "${DISPLAY:-}" "${WAYLAND_DISPLAY:-}" "${XAUTHORITY:-$HOME/.Xauthority}"
+export WEBKIT_SKIA_ENABLE_CPU_RENDERING=1
+exec /usr/lib/machctrl/machctrl "$@"

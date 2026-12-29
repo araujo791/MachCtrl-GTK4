@@ -1,6 +1,8 @@
 // Prevents additional console window on Windows in release
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ipc;
+use ipc::{Request, Reply};
 mod battery;
 mod wallpaper;
 mod cleaner;
@@ -12,10 +14,10 @@ mod procstat;
 mod profiles;
 mod tune;
 
-use fancontrol::{CurvePoint, FanControl, FanMode, SharedFanController};
-use serde::{Deserialize, Serialize};
+use fancontrol::{CurvePoint, FanMode};
+use serde::Serialize;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 // ---------------------------------------------------------------------------
 // Estado compartilhado: guarda leituras anteriores pra calcular deltas
@@ -419,60 +421,12 @@ fn get_system_info() -> SystemInfo {
 // Memória (slots DIMM)
 // ---------------------------------------------------------------------------
 
-#[derive(Serialize)]
-struct MemSlotDto {
-    locator: String,
-    size_gb: f64,
-    mem_type: String,
-    speed_mhz: i64,
-    manufacturer: String,
-    part_number: String,
-    voltage: f64,
-}
-
-#[derive(Serialize)]
-struct MemoryDto {
-    total_slots: u32,
-    occupied_slots: u32,
-    slots: Vec<MemSlotDto>,
-}
-
 #[tauri::command]
-fn get_memory_slots() -> MemoryDto {
-    let mem = procstat::read_meminfo();
-    let info = memory::get_memory_slots(mem.total_gb);
-    mem_info_to_dto(info)
-}
-
-#[tauri::command]
-fn get_memory_slots_root() -> MemoryDto {
-    // Usa pkexec (prompt de senha). Se falhar/cancelar, cai na leitura normal.
-    let info = memory::get_memory_slots_pkexec()
-        .unwrap_or_else(|| {
-            let mem = procstat::read_meminfo();
-            memory::get_memory_slots(mem.total_gb)
-        });
-    mem_info_to_dto(info)
-}
-
-fn mem_info_to_dto(info: memory::MemorySlotsInfo) -> MemoryDto {
-    MemoryDto {
-        total_slots: info.total_slots,
-        occupied_slots: info.occupied_slots,
-        slots: info
-            .slots
-            .into_iter()
-            .map(|s| MemSlotDto {
-                locator: s.locator,
-                size_gb: s.size_gb,
-                mem_type: s.mem_type,
-                speed_mhz: s.speed_mhz,
-                manufacturer: s.manufacturer,
-                part_number: s.part_number,
-                voltage: s.voltage,
-            })
-            .collect(),
+fn get_memory_slots() -> memory::MemorySlotsInfo {
+    if let Ok(Reply::Memory(info)) = ipc::call(Request::Memory) {
+        if info.occupied_slots > 0 { return memory::physical_slots(info); }
     }
+    memory::get_memory_slots()
 }
 
 // ---------------------------------------------------------------------------
@@ -526,8 +480,8 @@ struct FanModeDto {
 /// chama isso ao montar a tela pra restaurar o estado real (senão, ao sair e
 /// voltar, mostraria "auto" mesmo com uma curva ativa por baixo).
 #[tauri::command]
-fn get_fan_modes(ctrl: tauri::State<SharedFanController>) -> Vec<FanModeDto> {
-    let guard = ctrl.lock().unwrap();
+fn get_fan_modes() -> Vec<FanModeDto> {
+    let guard = fancontrol::load_config();
     guard
         .fans
         .iter()
@@ -546,96 +500,20 @@ fn get_fan_modes(ctrl: tauri::State<SharedFanController>) -> Vec<FanModeDto> {
         .collect()
 }
 
-/// Detecta se um chip é de GPU pelo nome.
-fn chip_is_gpu(chip: &str) -> bool {
-    let c = chip.to_lowercase();
-    c.contains("amdgpu") || c.contains("nvidia") || c.contains("radeon") || c.contains("nouveau")
-}
-
-/// Registra/atualiza um fan no controlador (cria a entrada se não existir).
-fn upsert_fan<F: FnOnce(&mut FanControl)>(
-    ctrl: &SharedFanController,
-    fan_id: &str,
-    pwm_path: &str,
-    pwm_enable_path: &Option<String>,
-    chip: &str,
-    update: F,
-) -> Result<(), String> {
-    let mut guard = ctrl.lock().unwrap();
-    let entry = guard.fans.entry(fan_id.to_string()).or_insert_with(|| FanControl {
-        pwm_path: pwm_path.to_string(),
-        pwm_enable_path: pwm_enable_path.clone(),
-        chip: chip.to_string(),
-        mode: FanMode::Auto,
-        manual_pct: 50,
-        curve: Vec::new(),
-        is_gpu: chip_is_gpu(chip),
-    });
-    // mantém caminhos atualizados
-    entry.pwm_path = pwm_path.to_string();
-    entry.pwm_enable_path = pwm_enable_path.clone();
-    entry.chip = chip.to_string();
-    entry.is_gpu = chip_is_gpu(chip);
-    update(entry);
-    fancontrol::save_config(&guard)
+#[tauri::command]
+fn set_fan(fan_id: String, speed: i32, max: Option<bool>) -> Result<(), String> {
+    if max != Some(true) || speed != 100 { return Err("Modo manual indisponível".into()); }
+    ipc::apply(Request::Fan(fan_id, FanMode::Max, vec![]))
 }
 
 #[tauri::command]
-fn set_fan(
-    ctrl: tauri::State<SharedFanController>,
-    fan_id: String,
-    pwm_path: String,
-    pwm_enable_path: Option<String>,
-    chip: String,
-    speed: i32,
-    max: Option<bool>,
-) -> Result<(), String> {
-    let is_max = max.unwrap_or(false);
-    // aplica imediatamente (feedback instantâneo) e registra o modo pra a thread reforçar
-    hwmon::set_fan_speed(&pwm_path, pwm_enable_path.as_deref(), speed)?;
-    upsert_fan(&ctrl, &fan_id, &pwm_path, &pwm_enable_path, &chip, |f| {
-        f.mode = if is_max { FanMode::Max } else { FanMode::Manual };
-        f.manual_pct = speed;
-    })
+fn set_fan_auto(fan_id: String) -> Result<(), String> {
+    ipc::apply(Request::Fan(fan_id, FanMode::Auto, vec![]))
 }
 
 #[tauri::command]
-fn set_fan_auto(
-    ctrl: tauri::State<SharedFanController>,
-    fan_id: String,
-    pwm_path: String,
-    pwm_enable_path: String,
-    chip: String,
-) -> Result<(), String> {
-    // Tanto CPU quanto GPU em "auto" são controlados por SOFTWARE pela thread:
-    // - CPU: SmartFan do nct6779 usa sensor errado
-    // - GPU: o auto do driver oscila (27-49%); nossa curva padrão é suave
-    // Só registramos o modo; a thread aplica a curva padrão continuamente.
-    upsert_fan(&ctrl, &fan_id, &pwm_path, &Some(pwm_enable_path), &chip, |f| {
-        f.mode = FanMode::Auto;
-    })
-}
-
-#[derive(Deserialize)]
-struct CurvePointDto {
-    temp: f64,
-    pct: f64,
-}
-
-#[tauri::command]
-fn set_fan_curve(
-    ctrl: tauri::State<SharedFanController>,
-    fan_id: String,
-    pwm_path: String,
-    pwm_enable_path: Option<String>,
-    chip: String,
-    points: Vec<CurvePointDto>,
-) -> Result<(), String> {
-    let curve: Vec<CurvePoint> = points.into_iter().map(|p| CurvePoint { temp: p.temp, pct: p.pct }).collect();
-    upsert_fan(&ctrl, &fan_id, &pwm_path, &pwm_enable_path, &chip, |f| {
-        f.mode = FanMode::Curve;
-        f.curve = curve;
-    })
+fn set_fan_curve(fan_id: String, points: Vec<CurvePoint>) -> Result<(), String> {
+    ipc::apply(Request::Fan(fan_id, FanMode::Curve, points))
 }
 
 // ---------------------------------------------------------------------------
@@ -661,8 +539,7 @@ fn get_profiles() -> ProfilesDto {
 
 #[tauri::command]
 fn apply_profile(name: String) -> Result<(), String> {
-    let info = profiles::get_profiles_info();
-    profiles::apply_profile(&name, &info.available_governors, procstat::cpu_core_count())
+    ipc::apply(Request::Profile(name))
 }
 
 // ---------------------------------------------------------------------------
@@ -700,7 +577,12 @@ struct CleanResultDto {
 
 #[tauri::command]
 fn run_clean(task_id: String) -> CleanResultDto {
-    let r = cleaner::run_clean_task(&task_id);
+    let r = if cleaner::get_available_clean_tasks().iter().any(|t| t.id == task_id && t.needs_root) {
+        match ipc::call(Request::Clean(task_id)) {
+            Ok(Reply::Clean(result)) => result,
+            other => return CleanResultDto { ok: false, result: other.err().unwrap_or_default(), cleaned: None, bytes: 0 },
+        }
+    } else { cleaner::run_clean_task(&task_id) };
     CleanResultDto {
         ok: r.success,
         result: r.result,
@@ -711,157 +593,13 @@ fn run_clean(task_id: String) -> CleanResultDto {
 
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
-    // O app roda como root (sudo). Pra abrir o navegador na sessão gráfica do
-    // usuário, rodamos como ele com as variáveis de sessão. Tentamos uma cadeia
-    // de openers que inclui navegadores nativos E Flatpak (que não têm binário
-    // 'firefox' no PATH — são 'flatpak run org.mozilla.firefox').
-    let real_user = std::env::var("SUDO_USER").ok().filter(|u| !u.is_empty() && u != "root");
-
-    let uid = real_user
-        .as_ref()
-        .and_then(|user| {
-            std::process::Command::new("id")
-                .args(["-u", user])
-                .output()
-                .ok()
-                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        })
-        .unwrap_or_default();
-
-    let display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".to_string());
-    let wayland = std::env::var("WAYLAND_DISPLAY").unwrap_or_default();
-    let runtime_dir = format!("/run/user/{uid}");
-    let dbus = format!("unix:path=/run/user/{uid}/bus");
-
-    // Roda um comando (com seus args) como o usuário real, com o ambiente
-    // gráfico da sessão dele. Retorna true se o processo não morreu na hora.
-    let run_as_user = |cmd_args: &[&str]| -> bool {
-        let mut full: Vec<String> = Vec::new();
-        let program = if real_user.is_some() {
-            let user = real_user.as_ref().unwrap();
-            full.extend([
-                "-u".into(), user.clone(), "env".into(),
-                format!("DISPLAY={display}"),
-                format!("WAYLAND_DISPLAY={wayland}"),
-                format!("XDG_RUNTIME_DIR={runtime_dir}"),
-                format!("DBUS_SESSION_BUS_ADDRESS={dbus}"),
-            ]);
-            full.extend(cmd_args.iter().map(|s| s.to_string()));
-            "sudo"
-        } else {
-            full.extend(cmd_args.iter().map(|s| s.to_string()));
-            // sem sudo: o primeiro item é o programa
-            cmd_args.first().copied().unwrap_or("")
-        };
-        let spawn_args: Vec<&str> = if real_user.is_some() {
-            full.iter().map(|s| s.as_str()).collect()
-        } else {
-            full.iter().skip(1).map(|s| s.as_str()).collect()
-        };
-        if let Ok(mut child) = std::process::Command::new(program).args(&spawn_args).spawn() {
-            std::thread::sleep(std::time::Duration::from_millis(400));
-            match child.try_wait() {
-                Ok(Some(status)) if !status.success() => false,
-                _ => true,
-            }
-        } else {
-            false
-        }
-    };
-
-    // 1) Tenta o navegador PADRÃO do usuário (via xdg-settings). Se for um
-    // .desktop Flatpak (ex: com.google.Chrome.desktop), roda via flatpak run.
-    // ATENÇÃO: em sistemas com KDE quebrado (falta kreadconfig/qtpaths), o
-    // xdg-settings pode retornar lixo (ex: 'micro.desktop', um editor!). Por
-    // isso só confiamos se o resultado PARECER um navegador.
-    let looks_like_browser = |s: &str| -> bool {
-        let l = s.to_lowercase();
-        ["chrome", "chromium", "firefox", "brave", "vivaldi", "edge", "opera",
-         "epiphany", "browser", "webkit", "falkon", "librewolf", "waterfox"]
-            .iter()
-            .any(|b| l.contains(b))
-    };
-    let default_browser = std::process::Command::new("sudo")
-        .args(["-u", real_user.as_deref().unwrap_or("root"), "env",
-            &format!("XDG_RUNTIME_DIR={runtime_dir}"),
-            &format!("DBUS_SESSION_BUS_ADDRESS={dbus}"),
-            "xdg-settings", "get", "default-web-browser"])
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .filter(|s| !s.is_empty() && looks_like_browser(s));
-    if let Some(desktop) = &default_browser {
-        // se for Flatpak (.desktop com app-id estilo com.google.Chrome)
-        let app_id = desktop.trim_end_matches(".desktop");
-        if app_id.contains('.') && app_id.split('.').count() >= 3 {
-            if run_as_user(&["flatpak", "run", app_id, &url]) {
-                return Ok(());
-            }
-        }
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("URL inválida".into());
     }
-
-    // 2) Navegadores instalados via Flatpak (flatpak run <app-id> <url>).
-    // Colocado ANTES dos openers genéricos porque no sistema do usuário o
-    // xdg-open/gio estão baguncados (mandam URL pro editor de texto).
-    for app_id in ["com.google.Chrome", "org.mozilla.firefox", "org.chromium.Chromium",
-                   "com.brave.Browser", "com.vivaldi.Vivaldi", "com.microsoft.Edge",
-                   "com.opera.Opera", "org.gnome.Epiphany"] {
-        if flatpak_app_installed(&real_user, &runtime_dir, &dbus, app_id)
-            && run_as_user(&["flatpak", "run", app_id, &url])
-        {
-            return Ok(());
-        }
-    }
-
-    // 3) Navegadores nativos diretos.
-    for browser in ["firefox", "chromium", "google-chrome-stable", "google-chrome",
-                    "vivaldi-stable", "vivaldi", "brave", "microsoft-edge-stable", "opera"] {
-        if run_as_user(&[browser, &url]) {
-            return Ok(());
-        }
-    }
-
-    // 4) Por último, openers genéricos (podem estar quebrados, mas tentamos).
-    for opener in [["gio", "open"], ["xdg-open", ""], ["kde-open", ""], ["kde-open5", ""]] {
-        let mut cmd: Vec<&str> = vec![opener[0]];
-        if !opener[1].is_empty() { cmd.push(opener[1]); }
-        cmd.push(&url);
-        if run_as_user(&cmd) {
-            return Ok(());
-        }
-    }
-
-    Err("não foi possível abrir o navegador".to_string())
+    std::process::Command::new("gio").args(["open", &url]).spawn()
+        .map(|_| ()).map_err(|e| e.to_string())
 }
 
-/// Verifica se um app Flatpak está instalado (pra não tentar rodar um que não existe).
-fn flatpak_app_installed(
-    real_user: &Option<String>,
-    runtime_dir: &str,
-    dbus: &str,
-    app_id: &str,
-) -> bool {
-    std::process::Command::new("sudo")
-        .args(["-u", real_user.as_deref().unwrap_or("root"), "env",
-            &format!("XDG_RUNTIME_DIR={runtime_dir}"),
-            &format!("DBUS_SESSION_BUS_ADDRESS={dbus}"),
-            "flatpak", "info", app_id])
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-}
-
-/// Verifica se o serviço machctrld está ativo (pra o app não brigar pelo PWM).
-fn daemon_is_running() -> bool {
-    std::process::Command::new("systemctl")
-        .args(["is-active", "--quiet", "machctrld.service"])
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
-}
-
-/// Caminho do arquivo de preferências de UI (tema, idioma). Fica no HOME do
-/// usuário real (não do root), já que o app roda elevado via sudo.
 fn ui_prefs_path() -> std::path::PathBuf {
     // Descobre o home do usuário original (SUDO_USER), senão usa HOME.
     let home = std::env::var("SUDO_USER")
@@ -924,7 +662,7 @@ struct TuneState {
 #[tauri::command]
 fn get_tune_state() -> TuneState {
     // serviços de interesse — só os que existirem aparecem no frontend
-    let service_names = ["ananicy-cpp", "irqbalance", "bluetooth", "cups", "tlp", "fstrim.timer"];
+    let service_names = tune::SERVICES;
     let services: Vec<tune::ServiceState> = service_names
         .iter()
         .map(|s| tune::get_service(s))
@@ -948,42 +686,42 @@ fn get_tune_state() -> TuneState {
 
 #[tauri::command]
 fn set_congestion_control(algo: String) -> Result<(), String> {
-    tune::set_congestion_control(&algo)
+    ipc::apply(Request::Congestion(algo))
 }
 
 #[tauri::command]
 fn set_dirty_ratio(value: i32) -> Result<(), String> {
-    tune::set_dirty_ratio(value)
+    ipc::apply(Request::Dirty(value))
 }
 
 #[tauri::command]
 fn set_dirty_bg_ratio(value: i32) -> Result<(), String> {
-    tune::set_dirty_bg_ratio(value)
+    ipc::apply(Request::Background(value))
 }
 
 #[tauri::command]
 fn set_swappiness(value: i32) -> Result<(), String> {
-    tune::set_swappiness(value)
+    ipc::apply(Request::Swap(value))
 }
 
 #[tauri::command]
 fn set_cache_pressure(value: i32) -> Result<(), String> {
-    tune::set_cache_pressure(value)
+    ipc::apply(Request::Pressure(value))
 }
 
 #[tauri::command]
 fn set_thp(mode: String) -> Result<(), String> {
-    tune::set_thp(&mode)
+    ipc::apply(Request::Thp(mode))
 }
 
 #[tauri::command]
 fn set_io_scheduler(device: String, scheduler: String) -> Result<(), String> {
-    tune::set_io_scheduler(&device, &scheduler)
+    ipc::apply(Request::Scheduler(device, scheduler))
 }
 
 #[tauri::command]
 fn set_service(name: String, enable: bool) -> Result<(), String> {
-    tune::set_service(&name, enable)
+    ipc::apply(Request::Service(name, enable))
 }
 
 /// Wallpaper do desktop, miniaturizado e desfocado (data URL), ou None se não achar.
@@ -998,25 +736,13 @@ fn main() {
         std::env::set_var("WEBKIT_SKIA_ENABLE_CPU_RENDERING", "1");
     }
 
-    // Carrega as configs salvas (curvas/modos definidos anteriormente).
-    let fan_ctrl: SharedFanController = Arc::new(Mutex::new(fancontrol::load_config()));
-
-    // Se o daemon (machctrld) NÃO estiver rodando, o app assume o controle dos
-    // fans com sua própria thread. Se o daemon estiver ativo, deixamos ele
-    // controlar (evita duas threads brigando pelo PWM) — o app só edita a config.
-    if !daemon_is_running() {
-        fancontrol::spawn_control_thread(fan_ctrl.clone());
-    }
-
     tauri::Builder::default()
         .manage(SharedState::default())
-        .manage(fan_ctrl)
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
             get_wallpaper_blur,
             get_system_info,
             get_memory_slots,
-            get_memory_slots_root,
             get_fans,
             get_fan_modes,
             set_fan,

@@ -22,9 +22,7 @@ cd "$(dirname "$0")/.."   # raiz do projeto
 # "Illegal instruction" (SIGILL) ao tentar executar uma instrução que
 # aquele processador não tem (ex: AVX2 de um Xeon rodando num i3 antigo).
 #
-# x86-64-v2 = baseline amplo (SSE3/SSE4.1/SSE4.2/POPCNT), compatível com
-# praticamente qualquer CPU x86-64 desde ~2009 — sem AVX/AVX2/FMA.
-export RUSTFLAGS="-C target-cpu=x86-64-v2"
+export RUSTFLAGS="-C target-cpu=x86-64"
 export CFLAGS="-O2 -pipe"
 export CXXFLAGS="-O2 -pipe"
 unset MAKEFLAGS
@@ -49,7 +47,7 @@ mkdir -p "/tmp/${OUT}"
 cp src-tauri/target/release/machctrl   "/tmp/${OUT}/"
 cp src-tauri/target/release/machctrld  "/tmp/${OUT}/"
 cp src/assets/app-icon.png             "/tmp/${OUT}/"
-cp packaging/machctrl-launcher packaging/start-admin "/tmp/${OUT}/"
+cp packaging/machctrl-launcher "/tmp/${OUT}/"
 cp packaging/machctrl.desktop          "/tmp/${OUT}/"
 cp packaging/machctrld.service         "/tmp/${OUT}/"
 

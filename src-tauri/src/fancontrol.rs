@@ -16,7 +16,6 @@ use std::thread;
 use std::time::Duration;
 
 use crate::hwmon;
-use crate::procstat;
 
 /// Caminho do arquivo de configuração persistente (compartilhado entre o app e o
 /// daemon). Fica em /etc pra o serviço systemd (root) conseguir ler no boot.
@@ -71,10 +70,16 @@ pub fn save_config(ctrl: &FanController) -> Result<(), String> {
 /// Carrega as configurações salvas, se existirem. Retorna um controlador vazio
 /// se o arquivo não existir ou estiver corrompido.
 pub fn load_config() -> FanController {
-    std::fs::read_to_string(CONFIG_PATH)
+    let mut config: FanController = std::fs::read_to_string(CONFIG_PATH)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    for fan in config.fans.values_mut() {
+        if fan.is_gpu && fan.mode == FanMode::Manual {
+            fan.mode = FanMode::Auto;
+        }
+    }
+    config
 }
 
 /// Curva padrão da GPU (auto por software, suave, sem os picos do driver):

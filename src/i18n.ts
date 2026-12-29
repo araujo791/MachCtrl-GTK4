@@ -30,11 +30,11 @@ export const EN: Record<string, string> = {
   'Atividade (%)': 'Activity (%)', 'Temperatura (°C)': 'Temperature (°C)', 'Aguardando leitura…': 'Waiting for data…',
   // memória
   'Gestão de Memória RAM': 'RAM Management',
-  'Visualização dos pentes instalados via dmidecode, velocidade MT/s, voltagem e slots disponíveis':
-    'Installed modules via dmidecode, speed (MT/s), voltage and available slots',
-  'Slots': 'Slots', 'PENTES INSTALADOS': 'INSTALLED MODULES', 'Slot vazio': 'Empty slot', 'Fabricante': 'Manufacturer',
+  'Módulos instalados e slots disponíveis':
+    'Installed modules and available slots',
+  'Slots': 'Slots', 'SLOTS DE MEMÓRIA': 'MEMORY SLOTS', 'Slot vazio': 'Empty slot', 'Fabricante': 'Manufacturer',
   'Modelo': 'Model', 'Velocidade': 'Speed', 'Voltagem': 'Voltage', 'Ler com privilégios': 'Read with privileges',
-  'Nenhum pente detectado (requer dmidecode/root)': 'No modules detected (requires dmidecode/root)',
+  'Dados dos slots indisponíveis': 'Slot data unavailable',
   // discos
   'Armazenamento & Discos': 'Storage & Disks',
   'Taxa de leitura e escrita em tempo real, capacidade total e sistemas de arquivos (F2FS, BTRFS, EXT4, etc.)':

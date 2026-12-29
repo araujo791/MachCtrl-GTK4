@@ -102,11 +102,6 @@ pub fn blurred_wallpaper() -> Option<String> {
     blurred_from(&user_home()?)
 }
 
-fn cache_file() -> PathBuf {
-    // root (sudo) grava aqui; independe do HOME e não suja a pasta do usuário
-    PathBuf::from("/var/tmp/machctrl-wallpaper.cache")
-}
-
 /// Chave que muda quando o arquivo do wallpaper muda (caminho + tamanho + mtime).
 fn cache_key(path: &Path) -> String {
     let m = std::fs::metadata(path).ok();
@@ -121,8 +116,11 @@ fn cache_key(path: &Path) -> String {
 
 fn blurred_from(home: &Path) -> Option<String> {
     let path = plasma_wallpaper(home)?;
+    let cache = home.join(".cache/machctrl");
+    let _ = std::fs::create_dir_all(&cache);
+    let file = cache.join("wallpaper-strong.cache");
     let key = cache_key(&path);
-    if let Ok(c) = std::fs::read_to_string(cache_file()) {
+    if let Ok(c) = std::fs::read_to_string(&file) {
         if let Some((k, url)) = c.split_once('\n') {
             if k == key && url.starts_with("data:image/") {
                 return Some(url.to_string());
@@ -130,7 +128,7 @@ fn blurred_from(home: &Path) -> Option<String> {
         }
     }
     let url = render_blur(&path)?;
-    let _ = std::fs::write(cache_file(), format!("{}\n{}", key, url));
+    let _ = std::fs::write(&file, format!("{}\n{}", key, url));
     Some(url)
 }
 
@@ -138,7 +136,7 @@ fn render_blur(path: &Path) -> Option<String> {
     let img = image::open(path).ok()?;
     // 480px de largura já basta: será esticado pelo CSS e o desfoque esconde a perda
     let small = img.thumbnail(480, 270);
-    let blurred = image::imageops::blur(&small.to_rgb8(), 5.0);
+    let blurred = image::imageops::blur(&small.to_rgb8(), 18.0);
     let mut buf = Vec::new();
     let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 78);
     image::DynamicImage::ImageRgb8(blurred).write_with_encoder(enc).ok()?;

@@ -50,15 +50,7 @@ desativando o serviço antigo no upgrade.
 
 ## O que a instalação faz
 
-- Instala binários em `/opt/machctrl/` (app + daemon)
-- Launcher em `/usr/bin/machctrl` (auto-eleva com sudo NOPASSWD)
+- Instala a interface em `/usr/lib/machctrl/` e o serviço em `/opt/machctrl/`
+- Launcher em `/usr/bin/machctrl` (abre com o usuário atual)
 - Ícone e `.desktop` (menu de apps)
-- `/etc/sudoers.d/machctrl` NOPASSWD (abre sem senha)
 - Serviço `machctrld` habilitado (controle de fans em background, persiste)
-- Carrega o módulo `nct6775` (fans) no boot
-
-## Nota de segurança
-
-A regra sudoers NOPASSWD dá comodidade (abre sem senha) em troca de menos
-segurança. Para um modelo mais restrito, veja as alternativas discutidas no
-desenvolvimento.

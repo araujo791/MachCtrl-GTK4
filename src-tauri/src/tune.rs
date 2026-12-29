@@ -3,6 +3,7 @@
 // sistema realmente suporta.
 
 use std::fs;
+pub const SERVICES: [&str; 6] = ["ananicy-cpp", "irqbalance", "bluetooth", "cups", "tlp", "fstrim.timer"];
 use std::process::Command;
 
 // ---------------------------------------------------------------------------
@@ -306,12 +307,10 @@ pub fn set_service(name: &str, enable: bool) -> Result<(), String> {
     } else {
         ("stop", "disable")
     };
-    // habilita/desabilita no boot
-    let _ = Command::new("systemctl").args([action_boot, name]).status();
-    // liga/desliga agora
-    Command::new("systemctl")
-        .args([action_now, name])
-        .status()
-        .map_err(|e| format!("erro ao {action_now} {name}: {e}"))?;
+    for action in [action_boot, action_now] {
+        let status = Command::new("systemctl").args(["--no-ask-password", action, name])
+            .status().map_err(|e| e.to_string())?;
+        if !status.success() { return Err(format!("Falha em {action} {name}")); }
+    }
     Ok(())
 }

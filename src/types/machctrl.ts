@@ -86,6 +86,8 @@ export interface SystemInfo {
 }
 
 export interface MemSlotDto {
+  empty: boolean;
+  configured_speed_mhz: number;
   locator: string;
   size_gb: number;
   mem_type: string;

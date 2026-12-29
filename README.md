@@ -39,25 +39,19 @@ npm run tauri build
 
 O binário/pacote sai em `src-tauri/target/release/` (e `bundle/` para .deb/.rpm/AppImage).
 
-## Rodar com privilégios (recomendado)
+## Abertura e permissões
 
-Para ler os slots de memória, controlar fans, aplicar perfis de energia e ver o
-consumo RAPL real, o app precisa de root. Use o script pronto:
+No Arch Linux e derivados, instale o pacote machctrl-bin 3.0.4 ou compile
+o pacote machctrl. A autorização do gerenciador de pacotes é necessária na
+instalação. A interface abre com o usuário atual e consulta automaticamente
+os slots pelo serviço ou pelo udev. O total reflete o firmware, que pode
+listar mais posições que os conectores físicos da placa.
 
-```bash
-./run-root.sh
-```
+O serviço machctrld inicia com o sistema. Processos de usuários do grupo
+wheel com sessão ativa no seat0 podem solicitar as operações implementadas
+pelo serviço sem senha, inclusive limpeza de pacotes, controle de ventoinhas
+e ajustes persistentes. A interface não deve ser executada como root.
+Outros usuários podem monitorar com os dados disponíveis na própria sessão.
 
-Ele compila o binário (na primeira vez) e o executa com `pkexec`, preservando o
-ambiente gráfico (X11 e Wayland). Vai pedir sua senha uma vez ao abrir.
-
-> **Nota:** não use `pkexec npm run tauri dev` — o `pkexec` muda para o home do
-> root e o npm não encontra o `package.json`. Sempre rode o binário compilado.
-
-## Controle de fans e perfis de energia
-
-Escrevem em `/sys`, então precisam de privilégios:
-
-```bash
-pkexec ./src-tauri/target/release/machctrl
-```
+O executável avulso não instala o serviço. A disponibilidade dos controles
+depende dos drivers, dos sensores e das interfaces expostas pelo kernel.

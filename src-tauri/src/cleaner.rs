@@ -14,6 +14,7 @@ pub struct CleanTask {
     pub needs_root: bool,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct CleanResult {
     pub success: bool,
     pub result: String,
@@ -22,11 +23,7 @@ pub struct CleanResult {
 }
 
 fn which(bin: &str) -> bool {
-    Command::new("which")
-        .arg(bin)
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+    std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(bin).is_file()))
 }
 
 fn du(path: &str) -> u64 {
@@ -115,6 +112,7 @@ pub fn get_available_clean_tasks() -> Vec<CleanTask> {
         tasks.push(CleanTask { id: "flatpak-unused".into(), label: "Flatpak não usados".into(), description: "Remove runtimes Flatpak desnecessários".into(), needs_root: false });
     }
 
+    tasks.retain(|t| t.id != "pacman-cache" || which("paccache"));
     tasks
 }
 
@@ -245,7 +243,7 @@ pub fn run_clean_task(task_id: &str) -> CleanResult {
             CleanResult { success: true, result: "Docker limpo".into(), cleaned: Some(if freed > 0 { fmt_size(freed) } else { "feito".into() }), bytes: freed }
         }
         "flatpak-unused" => {
-            let r = Command::new("flatpak").args(["uninstall", "--unused", "-y"]).output();
+            let r = Command::new("flatpak").args(["uninstall", "--user", "--unused", "-y"]).output();
             let removed = r
                 .map(|o| String::from_utf8_lossy(&o.stdout).lines().filter(|l| l.contains("Removing")).count())
                 .unwrap_or(0);

@@ -4,7 +4,7 @@ import { useMachCtrl } from '../../context/MachCtrlContext';
 import { StatPills } from '../StatPills';
 
 export const MemoriaTab: React.FC = () => {
-  const { dimms, snap, memSlotsTotal, memSlotsUsed, readMemoryRoot, memLoadingRoot, t } = useMachCtrl();
+  const { dimms, snap, memSlotsTotal, memSlotsUsed, t } = useMachCtrl();
   const pct = snap?.mem_pct ?? 0;
   const total = snap?.mem_total_gb ?? 0;
   const used = snap?.mem_used_gb ?? 0;
@@ -17,7 +17,7 @@ export const MemoriaTab: React.FC = () => {
             {t('Gestão de Memória RAM')}
           </h2>
           <p className="text-xs text-white/50 font-mono mt-0.5">
-            {t('Visualização dos pentes instalados via dmidecode, velocidade MT/s, voltagem e slots disponíveis')}
+            {t('Módulos instalados e slots disponíveis')}
           </p>
         </div>
         <StatPills />
@@ -81,18 +81,15 @@ export const MemoriaTab: React.FC = () => {
         </div>
       </div>
 
-      {/* PENTES INSTALADOS Section */}
+      {/* SLOTS DE MEMÓRIA Section */}
       <div className="space-y-4">
         <h3 className="text-xs font-bold font-mono tracking-wider text-white/70 uppercase">
-          {t('PENTES INSTALADOS')}
+          {t('SLOTS DE MEMÓRIA')}
         </h3>
 
         {dimms.length === 0 && (
           <div className="glass-card rounded-[24px] p-5 border border-white/10 flex items-center justify-between gap-4 text-xs font-mono text-white/60">
-            <span>{t('Nenhum pente detectado (requer dmidecode/root)')}</span>
-            <button onClick={readMemoryRoot} disabled={memLoadingRoot} className="px-4 py-2 rounded-xl border border-white/15 hover:bg-white/10 text-white font-bold">
-              {memLoadingRoot ? t('Lendo…') : t('Ler com privilégios')}
-            </button>
+            <span>{t('Dados dos slots indisponíveis')}</span>
           </div>
         )}
 
@@ -101,13 +98,13 @@ export const MemoriaTab: React.FC = () => {
             dimm.isEmpty ? (
               <div
                 key={i}
-                className="rounded-[28px] border-2 border-dashed border-white/10 p-6 flex items-center justify-center text-xs font-mono text-white/30 min-h-[150px]"
+                className="rounded-[28px] border-2 border-dashed border-white/20 bg-white/[0.025] p-6 flex items-center justify-center text-xs font-mono text-white/65 min-h-[150px]"
               >
-                {t('Slot vazio')}
+                {dimm.slot} · {t('Slot vazio')}
               </div>
             ) : (
               <div
-                key={dimm.slot}
+                key={i}
                 className="glass-card rounded-[28px] p-5 border border-white/10 flex flex-col justify-between space-y-3 min-h-[150px] hover:border-emerald-500/30 transition-all duration-300"
               >
                 <div className="flex items-center justify-between">
@@ -115,7 +112,7 @@ export const MemoriaTab: React.FC = () => {
                     {dimm.slot}
                   </span>
                   <span className="text-xs font-bold font-mono text-cyan-400">
-                    {dimm.sizeGb} GB {dimm.type}
+                    {dimm.sizeGb ? dimm.sizeGb + " GB" : "—"} {dimm.type}
                   </span>
                 </div>
 

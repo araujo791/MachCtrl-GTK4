@@ -71,8 +71,6 @@ interface Ctx {
   dimms: DimmModule[];
   memSlotsTotal: number;
   memSlotsUsed: number;
-  readMemoryRoot: () => void;
-  memLoadingRoot: boolean;
   disks: DiskPartition[];
 
   fans: FanDevice[];
@@ -192,16 +190,10 @@ export const MachCtrlProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // ---- memória (slots) ----
   const [mem, setMem] = useState<MemoryDto | null>(null);
-  const [memLoadingRoot, setMemLoadingRoot] = useState(false);
   const loadMem = useCallback(() => {
     invoke<MemoryDto>('get_memory_slots').then(setMem).catch(() => setMem({ slots: [], total_slots: 0, occupied_slots: 0 }));
   }, []);
   useEffect(loadMem, [loadMem]);
-  const readMemoryRoot = useCallback(() => {
-    setMemLoadingRoot(true);
-    invoke<MemoryDto>('get_memory_slots_root').then(setMem).catch(() => {}).finally(() => setMemLoadingRoot(false));
-  }, []);
-
   // ---- fans ----
   const [fanList, setFanList] = useState<FanDto[] | null>(null);
   const [fanModes, setFanModes] = useState<Record<string, FanMode>>({});
@@ -251,14 +243,14 @@ export const MachCtrlProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   }, [fanList, fanModes, manualPct]);
 
-  const fanBase = (f: FanDevice) => ({ fanId: f.id, pwmPath: f.pwmPath, pwmEnablePath: f.pwmEnablePath, chip: f.chip });
+  const fanBase = (f: FanDevice) => ({ fanId: f.id });
   const [maxConfirmFan, setMaxConfirmFan] = useState<FanDevice | null>(null);
 
   const applyFanMode = useCallback(async (f: FanDevice, mode: 'auto' | 'max') => {
     try {
       if (mode === 'auto') {
         if (!f.pwmEnablePath) throw new Error('Controle automático indisponível');
-        await invoke('set_fan_auto', { ...fanBase(f), pwmEnablePath: f.pwmEnablePath });
+        await invoke('set_fan_auto', fanBase(f));
       } else {
         await invoke('set_fan', { ...fanBase(f), speed: 100, max: true });
       }
@@ -362,12 +354,12 @@ export const MachCtrlProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [loadTune]);
 
   const [wallpaper, setWallpaper] = useState<string | null>(() => {
-    try { return localStorage.getItem('machctrl.wp'); } catch { return null; }
+    try { return localStorage.getItem('machctrl.wp.strong'); } catch { return null; }
   });
   const loadWallpaper = useCallback(() => {
     invoke<string | null>('get_wallpaper_blur').then((w) => {
       setWallpaper(w ?? null);
-      try { w ? localStorage.setItem('machctrl.wp', w) : localStorage.removeItem('machctrl.wp'); } catch { /* ignore */ }
+      try { w ? localStorage.setItem('machctrl.wp.strong', w) : localStorage.removeItem('machctrl.wp.strong'); } catch { /* ignore */ }
     }).catch(() => {});
   }, []);
   // adiado: deixa a primeira pintura e os sensores saírem antes de decodificar a imagem
@@ -395,10 +387,8 @@ export const MachCtrlProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const slots = mem?.slots ?? [];
     const out: DimmModule[] = slots.map((s) => ({
       slot: s.locator, sizeGb: s.size_gb, type: s.mem_type, manufacturer: s.manufacturer, model: s.part_number,
-      speedMts: s.speed_mhz, voltageVolts: s.voltage, isEmpty: false,
+      speedMts: s.configured_speed_mhz || s.speed_mhz, voltageVolts: s.voltage, isEmpty: s.empty,
     }));
-    const empty = Math.max(0, (mem?.total_slots ?? 0) - slots.length);
-    for (let i = 0; i < empty; i++) out.push({ slot: `#${slots.length + i + 1}`, sizeGb: 0, type: '', manufacturer: '', model: '', speedMts: 0, voltageVolts: 0, isEmpty: true });
     return out;
   }, [mem]);
   const disks: DiskPartition[] = useMemo(() =>
@@ -413,7 +403,7 @@ export const MachCtrlProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     lang, setLang, theme, setTheme, t, activeTab, setActiveTab, isMaximized,
     wallpaper, ready: !!snap, snap, sysInfo, refresh, hist, tempAlert, dismissTempAlert,
     isLaptop: !!battery, battery, topProcesses, networks, sockets, dimms,
-    memSlotsTotal: mem?.total_slots ?? 0, memSlotsUsed: mem?.occupied_slots ?? 0, readMemoryRoot, memLoadingRoot, disks,
+    memSlotsTotal: mem?.total_slots ?? 0, memSlotsUsed: mem?.occupied_slots ?? 0, disks,
     fans, fansLoaded: fanList !== null, setFanMode, maxConfirmFan, confirmMax, cancelMax,
     curveFanId, openCurveEditor, closeCurveEditor, curvePoints, setCurvePoint, applyCurve,
     powerMode, availableModes, setPowerMode, energyError,

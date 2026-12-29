@@ -3,8 +3,9 @@
 
 use std::process::Command;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct MemorySlot {
+    pub empty: bool,
     pub locator: String,
     pub bank: String,
     pub size_gb: f64,
@@ -18,11 +19,27 @@ pub struct MemorySlot {
     pub rank: i64,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct MemorySlotsInfo {
     pub slots: Vec<MemorySlot>,
     pub total_slots: u32,
     pub occupied_slots: u32,
+}
+
+impl MemorySlotsInfo {
+    fn empty_slot(&mut self, locator: &str) {
+        let locator = match locator.trim() {
+            "" | "NO DIMM" | "Unknown" | "Not Specified" | "Not Installed" => {
+                format!("#{}", self.total_slots)
+            }
+            name => name.to_owned(),
+        };
+        self.slots.push(MemorySlot {
+            locator,
+            empty: true,
+            ..Default::default()
+        });
+    }
 }
 
 /// Extrai o valor de um campo "Campo: valor" dentro de um bloco de texto do dmidecode.
@@ -68,8 +85,17 @@ fn parse_dmidecode_blocks(output: &str) -> MemorySlotsInfo {
         }
         info.total_slots += 1;
 
-        let Some(size_text) = field(block, "Size") else { continue };
-        let Some(size_gb) = parse_size_to_gb(size_text) else { continue };
+        let Some(size_text) = field(block, "Size") else {
+            continue;
+        };
+        if size_text.contains("No Module")
+            || size_text.contains("Not Installed")
+            || size_text.split_whitespace().next() == Some("0")
+        {
+            info.empty_slot(field(block, "Locator").unwrap_or(""));
+            continue;
+        }
+        let size_gb = parse_size_to_gb(size_text).unwrap_or_default();
         info.occupied_slots += 1;
 
         let speed_mhz = field(block, "Speed")
@@ -86,18 +112,29 @@ fn parse_dmidecode_blocks(output: &str) -> MemorySlotsInfo {
             .and_then(|s| s.split_whitespace().next())
             .and_then(|s| s.parse::<f64>().ok())
             .unwrap_or(0.0);
-        let mem_type = field(block, "Type").unwrap_or("?").split_whitespace().next().unwrap_or("?").to_string();
+        let mem_type = field(block, "Type")
+            .unwrap_or("?")
+            .split_whitespace()
+            .next()
+            .unwrap_or("?")
+            .to_string();
         let locator = field(block, "Locator").unwrap_or("?").to_string();
         let bank = field(block, "Bank Locator").unwrap_or("").to_string();
         let mut manufacturer = field(block, "Manufacturer").unwrap_or("?").to_string();
-        if matches!(manufacturer.as_str(), "Unknown" | "Not Specified" | "Undefined" | "") {
+        if matches!(
+            manufacturer.as_str(),
+            "Unknown" | "Not Specified" | "Undefined" | ""
+        ) {
             manufacturer = "?".to_string();
         }
         let part_number = field(block, "Part Number").unwrap_or("?").to_string();
         let serial = field(block, "Serial Number").unwrap_or("").to_string();
-        let rank = field(block, "Rank").and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
+        let rank = field(block, "Rank")
+            .and_then(|s| s.parse::<i64>().ok())
+            .unwrap_or(0);
 
         info.slots.push(MemorySlot {
+            empty: false,
             locator,
             bank,
             size_gb,
@@ -115,76 +152,142 @@ fn parse_dmidecode_blocks(output: &str) -> MemorySlotsInfo {
     info
 }
 
-/// Versão que roda o dmidecode com privilégio via pkexec (abre prompt gráfico de
-/// senha). Usada sob demanda quando a leitura sem-root falha. Retorna None se o
-/// usuário cancelar a senha ou o pkexec não estiver disponível.
-pub fn get_memory_slots_pkexec() -> Option<MemorySlotsInfo> {
-    let output = Command::new("pkexec").args(["dmidecode", "-t", "17"]).output().ok()?;
-    if !output.status.success() {
-        return None;
+/// Dados SMBIOS publicados pelo systemd-udevd, acessíveis na sessão normal.
+fn parse_udev(data: &str) -> MemorySlotsInfo {
+    use std::collections::{BTreeMap, HashMap};
+    let mut devices = BTreeMap::new();
+    for line in data.lines() {
+        let Some(rest) = line.strip_prefix("MEMORY_DEVICE_") else {
+            continue;
+        };
+        let Some((index, property)) = rest.split_once('_') else {
+            continue;
+        };
+        let Ok(index) = index.parse::<u32>() else {
+            continue;
+        };
+        let Some((key, value)) = property.split_once('=') else {
+            continue;
+        };
+        devices
+            .entry(index)
+            .or_insert_with(HashMap::new)
+            .insert(key, value.trim());
     }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    if !stdout.contains("Memory Device") {
-        return None;
+    let mut info = MemorySlotsInfo::default();
+    for fields in devices.values() {
+        let get = |key: &str| fields.get(key).copied().unwrap_or("");
+        let bytes = get("SIZE").parse::<u64>().unwrap_or(0);
+        info.total_slots += 1;
+        if get("PRESENT") == "0" || (get("PRESENT") != "1" && bytes == 0 && get("TYPE").is_empty())
+        {
+            info.empty_slot(get("LOCATOR"));
+            continue;
+        }
+        info.occupied_slots += 1;
+        info.slots.push(MemorySlot {
+            empty: false,
+            locator: get("LOCATOR").into(),
+            bank: get("BANK_LOCATOR").into(),
+            size_gb: bytes as f64 / 1073741824.0,
+            mem_type: get("TYPE").into(),
+            speed_mhz: get("SPEED_MTS").parse().unwrap_or_default(),
+            configured_speed_mhz: get("CONFIGURED_SPEED_MTS").parse().unwrap_or_default(),
+            voltage: get("CONFIGURED_VOLTAGE").parse().unwrap_or_default(),
+            manufacturer: get("MANUFACTURER").into(),
+            part_number: get("PART_NUMBER").into(),
+            serial: get("SERIAL_NUMBER").into(),
+            rank: get("RANK").parse().unwrap_or_default(),
+        });
     }
-    let info = parse_dmidecode_blocks(&stdout);
-    if info.occupied_slots > 0 {
-        Some(info)
-    } else {
-        None
-    }
+    info
 }
 
-/// Equivalente a get_memory_info() (parte de slots): tenta primeiro ler o SMBIOS
-/// direto do sysfs (SEM root), depois dmidecode/sudo, e por fim heurística.
-pub fn get_memory_slots(total_gb: f64) -> MemorySlotsInfo {
-    // 1) Tenta o SMBIOS bruto do kernel (/sys/firmware/dmi/tables) — legível sem root
-    //    na maioria dos sistemas, ao contrário do dmidecode que abre /dev/mem.
+#[test]
+fn udev_counts_empty_slots_and_orders_modules() {
+    let info = parse_udev("MEMORY_DEVICE_12_SIZE=8589934592\nMEMORY_DEVICE_1_PRESENT=0\nMEMORY_DEVICE_2_SIZE=17179869184\nMEMORY_DEVICE_2_LOCATOR=DIMM_C1\nMEMORY_DEVICE_2_SPEED_MTS=2133");
+    assert_eq!((info.occupied_slots, info.total_slots), (2, 3));
+    assert!(info.slots[0].empty);
+    assert_eq!(info.slots[1].locator, "DIMM_C1");
+    assert_eq!(info.slots[1].size_gb, 16.0);
+    assert_eq!(info.slots[1].speed_mhz, 2133);
+}
+
+// A E5 D8 Max expõe 24 registros SMBIOS para oito conectores físicos.
+// Não deduzir os slots de outras placas pela quantidade de RAM instalada.
+fn adjust_layout(mut info: MemorySlotsInfo, vendor: &str, board: &str) -> MemorySlotsInfo {
+    if vendor.trim().eq_ignore_ascii_case("Machinist")
+        && board.trim().eq_ignore_ascii_case("E5 D8 Max")
+        && info.total_slots > 8
+        && info.occupied_slots <= 8
+    {
+        info.slots.retain(|slot| !slot.empty);
+        info.total_slots = info.slots.len() as u32;
+        while info.total_slots < 8 {
+            info.total_slots += 1;
+            info.empty_slot("");
+        }
+    }
+    info
+}
+
+pub fn physical_slots(info: MemorySlotsInfo) -> MemorySlotsInfo {
+    let vendor = std::fs::read_to_string("/sys/class/dmi/id/board_vendor").unwrap_or_default();
+    let board = std::fs::read_to_string("/sys/class/dmi/id/board_name").unwrap_or_default();
+    adjust_layout(info, &vendor, &board)
+}
+
+#[test]
+fn d8_max_preserves_late_modules_and_other_boards() {
+    let mut raw = MemorySlotsInfo::default();
+    for i in 0..24 {
+        raw.total_slots += 1;
+        if i % 6 == 0 {
+            raw.occupied_slots += 1;
+            raw.slots.push(MemorySlot {
+                locator: format!("DIMM_{i}"),
+                ..Default::default()
+            });
+        } else {
+            raw.empty_slot("");
+        }
+    }
+    assert_eq!(
+        adjust_layout(raw.clone(), "Other", "E5 D8 Max").total_slots,
+        24
+    );
+    let fixed = adjust_layout(raw, "Machinist", "E5 D8 Max");
+    assert_eq!((fixed.total_slots, fixed.occupied_slots), (8, 4));
+    assert_eq!(fixed.slots[3].locator, "DIMM_18");
+    assert_eq!(fixed.slots.iter().filter(|s| s.empty).count(), 4);
+}
+
+pub fn get_memory_slots() -> MemorySlotsInfo {
+    physical_slots(read_slots())
+}
+
+fn read_slots() -> MemorySlotsInfo {
     if let Some(info) = read_smbios_from_sysfs() {
         if info.occupied_slots > 0 {
             return info;
         }
     }
-
-    // 2) dmidecode direto ou via sudo não-interativo
-    for (cmd, args) in [("dmidecode", vec!["-t", "17"]), ("sudo", vec!["-n", "dmidecode", "-t", "17"])] {
-        if let Ok(output) = Command::new(cmd).args(&args).output() {
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            if output.status.success() && stdout.contains("Memory Device") {
-                let info = parse_dmidecode_blocks(&stdout);
-                if info.occupied_slots > 0 {
-                    return info;
-                }
-            }
+    if let Ok(output) = Command::new("udevadm")
+        .args(["info", "-q", "property", "/sys/class/dmi/id"])
+        .output()
+    {
+        let info = parse_udev(&String::from_utf8_lossy(&output.stdout));
+        if output.status.success() && info.occupied_slots > 0 {
+            return info;
         }
     }
-
-    // 3) Heurística: encaixa o total de RAM em módulos de tamanho comum
-    for module_size in [64.0, 32.0, 16.0, 8.0, 4.0] {
-        if total_gb % module_size < 0.5 {
-            let n_modules = (total_gb / module_size).round() as u32;
-            if (1..=16).contains(&n_modules) {
-                let slots = (0..n_modules)
-                    .map(|i| MemorySlot {
-                        locator: format!("DIMM {}", i + 1),
-                        bank: String::new(),
-                        size_gb: module_size,
-                        mem_type: "?".into(),
-                        speed_mhz: 0,
-                        configured_speed_mhz: 0,
-                        voltage: 0.0,
-                        manufacturer: "?".into(),
-                        part_number: "?".into(),
-                        serial: String::new(),
-                        rank: 0,
-                    })
-                    .collect();
-                return MemorySlotsInfo { slots, total_slots: n_modules, occupied_slots: n_modules };
-            }
-        }
-    }
-
-    MemorySlotsInfo::default()
+    Command::new("dmidecode")
+        .args(["-t", "17"])
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| parse_dmidecode_blocks(&String::from_utf8_lossy(&out.stdout)))
+        .unwrap_or_default()
 }
 
 /// Lê e parseia as tabelas SMBIOS diretamente de /sys/firmware/dmi/tables/DMI,
@@ -215,11 +318,13 @@ fn read_smbios_from_sysfs() -> Option<MemorySlotsInfo> {
         // aponta pra depois do terminador duplo
         let strings_area = &strings_intact[pos + length..str_end.min(strings_intact.len())];
 
-        if struct_type == 17 {
+        if struct_type == 17 && length >= 0x12 {
             info.total_slots += 1;
             if let Some(slot) = parse_type17(formatted, strings_area) {
                 info.occupied_slots += 1;
                 info.slots.push(slot);
+            } else {
+                info.empty_slot(&smbios_string(strings_area, formatted[0x10]));
             }
         }
 
@@ -269,7 +374,9 @@ fn parse_type17(fmt: &[u8], strings: &[u8]) -> Option<MemorySlot> {
         return None; // slot vazio
     }
     // Se bit 15 setado, valor em KB; senão em MB.
-    let size_gb = if size_raw == 0x7FFF {
+    let size_gb = if size_raw == 0xFFFF {
+        0.0
+    } else if size_raw == 0x7FFF {
         // Extended Size no offset 0x1C (4 bytes), em MB
         let ext = if fmt.len() >= 0x20 {
             u32::from_le_bytes([fmt[0x1C], fmt[0x1D], fmt[0x1E], fmt[0x1F]])
@@ -313,16 +420,29 @@ fn parse_type17(fmt: &[u8], strings: &[u8]) -> Option<MemorySlot> {
     let serial = smbios_string(strings, *fmt.get(0x18).unwrap_or(&0));
     let part_number = {
         let p = smbios_string(strings, *fmt.get(0x1A).unwrap_or(&0));
-        if p.is_empty() { "?".to_string() } else { p }
+        if p.is_empty() {
+            "?".to_string()
+        } else {
+            p
+        }
     };
     // Configured Voltage no offset 0x26 (2 bytes, mV)
     let voltage = {
         let mv = u16_at(fmt, 0x26);
-        if mv > 0 { mv as f64 / 1000.0 } else { 0.0 }
+        if mv > 0 {
+            mv as f64 / 1000.0
+        } else {
+            0.0
+        }
     };
 
     Some(MemorySlot {
-        locator: if locator.is_empty() { "?".into() } else { locator },
+        empty: false,
+        locator: if locator.is_empty() {
+            "?".into()
+        } else {
+            locator
+        },
         bank,
         size_gb,
         mem_type,
@@ -336,3 +456,27 @@ fn parse_type17(fmt: &[u8], strings: &[u8]) -> Option<MemorySlot> {
     })
 }
 
+#[test]
+fn empty_slots_keep_positions() {
+    let info = parse_dmidecode_blocks("Memory Device\n Size: No Module Installed\n Locator: B1\nMemory Device\n Size: 8 GB\n Locator: B2");
+    assert_eq!((info.total_slots, info.occupied_slots), (2, 1));
+    assert!(info.slots[0].empty);
+    assert_eq!(info.slots[0].locator, "B1");
+    assert!(!info.slots[1].empty);
+}
+
+#[test]
+fn detected_slot_counts_agree() {
+    let info = get_memory_slots();
+    println!(
+        "{} posições, {} ocupadas, {} vazias",
+        info.total_slots,
+        info.occupied_slots,
+        info.slots.iter().filter(|s| s.empty).count()
+    );
+    assert_eq!(info.total_slots as usize, info.slots.len());
+    assert_eq!(
+        info.occupied_slots as usize,
+        info.slots.iter().filter(|s| !s.empty).count()
+    );
+}

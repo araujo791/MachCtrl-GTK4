@@ -7,6 +7,12 @@ ExecStart=/opt/machctrl/machctrld
 Restart=on-failure
 RestartSec=5
 User=root
+Group=wheel
+RuntimeDirectory=machctrl
+RuntimeDirectoryMode=0750
+UMask=0022
+NoNewPrivileges=yes
+Environment=PATH=/usr/bin
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=machctrld
