@@ -213,60 +213,24 @@ fn udev_counts_empty_slots_and_orders_modules() {
     assert_eq!(info.slots[1].speed_mhz, 2133);
 }
 
-// A E5 D8 Max expõe 24 registros SMBIOS para oito conectores físicos.
-// Não deduzir os slots de outras placas pela quantidade de RAM instalada.
-fn adjust_layout(mut info: MemorySlotsInfo, vendor: &str, board: &str) -> MemorySlotsInfo {
-    if vendor.trim().eq_ignore_ascii_case("Machinist")
-        && board.trim().eq_ignore_ascii_case("E5 D8 Max")
-        && info.total_slots > 8
-        && info.occupied_slots <= 8
-    {
-        info.slots.retain(|slot| !slot.empty);
-        info.total_slots = info.slots.len() as u32;
-        while info.total_slots < 8 {
-            info.total_slots += 1;
-            info.empty_slot("");
-        }
-    }
-    info
-}
-
-pub fn physical_slots(info: MemorySlotsInfo) -> MemorySlotsInfo {
-    let vendor = std::fs::read_to_string("/sys/class/dmi/id/board_vendor").unwrap_or_default();
-    let board = std::fs::read_to_string("/sys/class/dmi/id/board_name").unwrap_or_default();
-    adjust_layout(info, &vendor, &board)
-}
-
 #[test]
-fn d8_max_preserves_late_modules_and_other_boards() {
-    let mut raw = MemorySlotsInfo::default();
-    for i in 0..24 {
-        raw.total_slots += 1;
-        if i % 6 == 0 {
-            raw.occupied_slots += 1;
-            raw.slots.push(MemorySlot {
-                locator: format!("DIMM_{i}"),
-                ..Default::default()
-            });
-        } else {
-            raw.empty_slot("");
+fn firmware_layout_keeps_all_reported_slots() {
+    for count in [2, 4, 8, 24] {
+        let mut data = String::new();
+        for i in 0..count {
+            let field = if i % 6 == 0 { "SIZE=17179869184" } else { "PRESENT=0" };
+            data.push_str(&format!("MEMORY_DEVICE_{i}_{field}\n"));
+        }
+        let info = parse_udev(&data);
+        assert_eq!(info.total_slots, count);
+        assert_eq!(info.slots.len(), count as usize);
+        for (i, slot) in info.slots.iter().enumerate() {
+            assert_eq!(slot.empty, i % 6 != 0);
         }
     }
-    assert_eq!(
-        adjust_layout(raw.clone(), "Other", "E5 D8 Max").total_slots,
-        24
-    );
-    let fixed = adjust_layout(raw, "Machinist", "E5 D8 Max");
-    assert_eq!((fixed.total_slots, fixed.occupied_slots), (8, 4));
-    assert_eq!(fixed.slots[3].locator, "DIMM_18");
-    assert_eq!(fixed.slots.iter().filter(|s| s.empty).count(), 4);
 }
 
 pub fn get_memory_slots() -> MemorySlotsInfo {
-    physical_slots(read_slots())
-}
-
-fn read_slots() -> MemorySlotsInfo {
     if let Some(info) = read_smbios_from_sysfs() {
         if info.occupied_slots > 0 {
             return info;

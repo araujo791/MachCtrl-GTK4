@@ -30,8 +30,8 @@ export const EN: Record<string, string> = {
   'Atividade (%)': 'Activity (%)', 'Temperatura (°C)': 'Temperature (°C)', 'Aguardando leitura…': 'Waiting for data…',
   // memória
   'Gestão de Memória RAM': 'RAM Management',
-  'Módulos instalados e slots disponíveis':
-    'Installed modules and available slots',
+  'Módulos instalados e posições informadas pela BIOS':
+    'Installed modules and slots reported by the BIOS',
   'Slots': 'Slots', 'SLOTS DE MEMÓRIA': 'MEMORY SLOTS', 'Slot vazio': 'Empty slot', 'Fabricante': 'Manufacturer',
   'Modelo': 'Model', 'Velocidade': 'Speed', 'Voltagem': 'Voltage', 'Ler com privilégios': 'Read with privileges',
   'Dados dos slots indisponíveis': 'Slot data unavailable',

@@ -17,7 +17,7 @@ export const MemoriaTab: React.FC = () => {
             {t('Gestão de Memória RAM')}
           </h2>
           <p className="text-xs text-white/50 font-mono mt-0.5">
-            {t('Módulos instalados e slots disponíveis')}
+            {t('Módulos instalados e posições informadas pela BIOS')}
           </p>
         </div>
         <StatPills />

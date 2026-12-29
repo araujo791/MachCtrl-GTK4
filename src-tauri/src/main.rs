@@ -424,7 +424,7 @@ fn get_system_info() -> SystemInfo {
 #[tauri::command]
 fn get_memory_slots() -> memory::MemorySlotsInfo {
     if let Ok(Reply::Memory(info)) = ipc::call(Request::Memory) {
-        if info.occupied_slots > 0 { return memory::physical_slots(info); }
+        if info.occupied_slots > 0 { return info; }
     }
     memory::get_memory_slots()
 }

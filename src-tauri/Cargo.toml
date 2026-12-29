@@ -1,6 +1,6 @@
 [package]
 name = "machctrl"
-version = "3.0.5"
+version = "3.0.6"
 description = "Monitor e Otimizador de Hardware para Linux"
 authors = ["araujo791"]
 edition = "2021"
